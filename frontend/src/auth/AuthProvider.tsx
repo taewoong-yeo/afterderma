@@ -37,7 +37,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session)
       setLoading(false)
     })
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      setSession(next)
+      // 메일 링크·OAuth 로 돌아오면 주소에 남은 ?code= 를 지운다 (교환은 Supabase JS 가 이미 끝냄).
+      if (event === 'SIGNED_IN' && new URLSearchParams(window.location.search).has('code')) {
+        window.history.replaceState(null, '', window.location.pathname)
+      }
+    })
     return () => data.subscription.unsubscribe()
   }, [])
 
@@ -69,11 +75,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return error ? toKoreanAuthError(error) : null
   }, [])
 
-  const sendEmailCode = useCallback(async (email: string) => {
+  const sendEmailLink = useCallback(async (email: string) => {
     if (!supabase) return NOT_CONFIGURED
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: true },
+      options: { shouldCreateUser: true, emailRedirectTo: window.location.origin },
     })
     return error ? toKoreanAuthError(error) : null
   }, [])
@@ -81,19 +87,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyEmailCode = useCallback(async (email: string, token: string) => {
     if (!supabase) return NOT_CONFIGURED
     const { error } = await supabase.auth.verifyOtp({ email, token, type: 'email' })
-    return error ? toKoreanAuthError(error) : null
-  }, [])
-
-  const sendPhoneCode = useCallback(async (phone: string) => {
-    if (!supabase) return NOT_CONFIGURED
-    if (!(await isEnabled('phone'))) return '휴대 전화 로그인은 아직 준비 중이에요. 다른 방법으로 계속해 주세요.'
-    const { error } = await supabase.auth.signInWithOtp({ phone })
-    return error ? toKoreanAuthError(error) : null
-  }, [])
-
-  const verifyPhoneCode = useCallback(async (phone: string, token: string) => {
-    if (!supabase) return NOT_CONFIGURED
-    const { error } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' })
     return error ? toKoreanAuthError(error) : null
   }, [])
 
@@ -116,14 +109,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       redirectError,
       enterGuest,
       signInWithProvider,
-      sendEmailCode,
+      sendEmailLink,
       verifyEmailCode,
-      sendPhoneCode,
-      verifyPhoneCode,
       signOut,
     }),
     [loading, session, isGuest, me, meError, redirectError, enterGuest, signInWithProvider,
-      sendEmailCode, verifyEmailCode, sendPhoneCode, verifyPhoneCode, signOut],
+      sendEmailLink, verifyEmailCode, signOut],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

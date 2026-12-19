@@ -13,10 +13,8 @@ export function fakeAuth(overrides: Partial<AuthState> = {}): AuthState {
     redirectError: null,
     enterGuest: vi.fn(),
     signInWithProvider: vi.fn().mockResolvedValue(null),
-    sendEmailCode: vi.fn().mockResolvedValue(null),
+    sendEmailLink: vi.fn().mockResolvedValue(null),
     verifyEmailCode: vi.fn().mockResolvedValue(null),
-    sendPhoneCode: vi.fn().mockResolvedValue(null),
-    verifyPhoneCode: vi.fn().mockResolvedValue(null),
     signOut: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   }

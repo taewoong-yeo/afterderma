@@ -57,9 +57,16 @@ def test_me_with_valid_token(client):
     assert res.json() == {
         "id": "11111111-2222-3333-4444-555555555555",
         "email": "diary@example.com",
-        "phone": None,
         "provider": "google",
     }
+
+
+def test_me_kakao_user_without_email(client):
+    token = make_token(email="", app_metadata={"provider": "kakao"})
+    res = client.get("/me", headers=auth(token))
+    assert res.status_code == 200
+    assert res.json()["email"] is None
+    assert res.json()["provider"] == "kakao"
 
 
 def test_me_with_legacy_hs256_token(client):

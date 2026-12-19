@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
-const NAMES = ['pencil', 'mail', 'user', 'call', 'x', 'send', 'arrow-left', 'lock']
+const NAMES = ['pencil', 'mail', 'user', 'x', 'send', 'arrow-left']
 const require = createRequire(import.meta.url)
 const set = JSON.parse(readFileSync(require.resolve('@iconify-json/doodle-icons/icons.json'), 'utf8'))
 

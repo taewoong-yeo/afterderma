@@ -7,7 +7,7 @@
 
 | 이름 | 하는 일 | 코드 위치 |
 | --- | --- | --- |
-| **Supabase Auth** | 로그인 담당 서버. 회원 정보 저장, Google/Apple 과 대화, 이메일·문자 코드 발송, 로그인 증명서(토큰) 발급 | (Supabase 가 운영. 우리는 대시보드에서 설정만) |
+| **Supabase Auth** | 로그인 담당 서버. 회원 정보 저장, Google/카카오와 대화, 로그인 메일 발송, 로그인 증명서(토큰) 발급 | (Supabase 가 운영. 우리는 대시보드에서 설정만) |
 | **프론트엔드** (React) | 화면. 버튼을 보여 주고, Supabase 에 "이 사람 로그인시켜 줘" 하고 부탁. 받은 토큰을 보관 | `frontend/src/auth/AuthProvider.tsx`, `frontend/src/components/LoginModal.tsx` |
 | **백엔드** (FastAPI) | 우리 서버. 프론트가 보낸 토큰이 진짜인지 확인한 뒤에만 데이터를 줌 | `backend/app/auth.py`, `backend/app/main.py` |
 
@@ -36,46 +36,49 @@
    일부러 localStorage/sessionStorage 에 저장하지 않습니다.
 4. 헤더의 "로그인" 버튼을 누르면 모달이 다시 열립니다.
 
-## 1단계 A: Google / Apple 로 로그인 (OAuth)
+## 1단계 A: Google / 카카오로 로그인 (OAuth)
 
 ```
-[브라우저]                [Supabase Auth]              [Google]
-   │ 1. Google 버튼 클릭        │                           │
+[브라우저]                [Supabase Auth]              [Google 또는 카카오]
+   │ 1. 버튼 클릭               │                           │
    │── signInWithOAuth ───────▶│                           │
-   │◀── Google 로 이동하세요 ───│                           │
-   │────────────────────── 2. Google 로그인 화면 ─────────▶│
+   │◀── 로그인 화면으로 이동하세요 ─│                           │
+   │────────────────────── 2. 로그인 + 동의 화면 ─────────▶│
    │                           │◀── 3. 이 사람 맞아요 ──────│
    │◀── 4. 앱으로 돌아가세요(?code=...) ───│                 │
    │── 5. code 를 토큰으로 교환 ─▶│                           │
    │◀── access token ──────────│                           │
 ```
 
-1. `signInWithOAuth({ provider: 'google', options: { redirectTo: <우리 앱 주소> } })` 를 부르면 브라우저가 Google 로그인 화면으로 이동합니다.
-   - 그 전에 `/auth/v1/settings` 를 조회해서 Google 이 켜져 있는지 봅니다. 꺼져 있으면 이동하지 않고 "아직 준비 중" 안내를 띄웁니다.
-2. 사용자가 Google 에서 로그인합니다.
-3. Google 은 결과를 **Supabase 의 콜백 주소**(`https://<ref>.supabase.co/auth/v1/callback`)로 보냅니다. 그래서 Google Cloud Console 의 "Authorized redirect URI" 에 이 주소를 넣어야 합니다.
+1. `signInWithOAuth({ provider: 'google' 또는 'kakao', options: { redirectTo: <우리 앱 주소> } })` 를 부르면 브라우저가 Google(또는 카카오) 로그인 화면으로 이동합니다.
+   - 그 전에 `/auth/v1/settings` 를 조회해서 그 방식이 켜져 있는지 봅니다. 꺼져 있으면 이동하지 않고 "아직 준비 중" 안내를 띄웁니다.
+2. 사용자가 로그인하고, 처음이면 "이 정보를 AfterDerma 에 제공할까요?" 동의 화면을 봅니다.
+   - 카카오는 닉네임, 프로필 사진, 이메일(선택)을 요청합니다. 사용자가 이메일 체크를 끌 수도 있어서, 헤더는 이메일이 없으면 닉네임을 보여 줍니다.
+3. Google/카카오는 결과를 **Supabase 의 콜백 주소**(`https://<ref>.supabase.co/auth/v1/callback`)로 보냅니다.
+   그래서 Google Cloud Console 의 "Authorized redirect URI" 와 카카오의 "카카오 로그인 리다이렉트 URI" 에는 우리 앱이 아니라 **이 Supabase 주소**를 넣습니다.
 4. Supabase 는 회원이 없으면 **새로 만들고**(= 회원가입), 있으면 그대로 로그인시킨 뒤, 우리 앱 주소로 `?code=...` 를 붙여 돌려보냅니다.
-   이때 돌아갈 주소가 Supabase 의 **Redirect URLs** 목록에 없으면 거부됩니다.
-5. Supabase JS 가 주소의 `code` 를 자동으로 토큰으로 바꿉니다 (PKCE 방식, `flowType: 'pkce'`). 끝나면 `onAuthStateChange` 가 불리고 화면이 로그인 상태로 바뀝니다.
+   이때 돌아갈 주소가 Supabase 의 **Redirect URLs** 목록에 없으면 Site URL 로 보내집니다.
+5. Supabase JS 가 주소의 `code` 를 자동으로 토큰으로 바꿉니다 (PKCE 방식, `flowType: 'pkce'`, `detectSessionInUrl: true`).
+   끝나면 `onAuthStateChange` 가 불리고, 주소창의 `?code=` 를 지운 뒤 화면이 로그인 상태로 바뀝니다.
 
-Apple 도 똑같은 흐름이고, Google 대신 Apple 로 이동한다는 점만 다릅니다.
+## 1단계 B: 이메일로 로그인 (기본: 로그인 링크)
 
-## 1단계 B: 이메일 코드로 로그인
+1. 이메일을 입력하고 "계속" → `signInWithOtp({ email, options: { emailRedirectTo: <우리 앱 주소> } })`
+   - Supabase 가 그 주소로 **로그인 링크**가 든 메일을 보냅니다. 처음 보는 이메일이면 회원도 함께 만듭니다.
+2. 화면이 "메일함에서 로그인 링크를 눌러 주세요" 단계로 바뀝니다. 여기서 "메일 다시 보내기" 도 할 수 있습니다.
+3. 사용자가 메일의 링크를 누르면 Supabase 가 링크를 확인하고, 우리 앱 주소로 `?code=...` 를 붙여 돌려보냅니다.
+4. 그다음은 OAuth 의 5번과 똑같습니다. Supabase JS 가 `code` 를 토큰으로 바꾸고 로그인이 끝납니다.
+   - PKCE 방식은 "메일을 요청한 브라우저"에 저장해 둔 비밀값(code verifier)이 있어야 교환됩니다.
+     그래서 **링크는 같은 브라우저에서** 열어야 합니다. 다른 곳에서 열면 오류 안내가 나옵니다.
+   - 링크가 만료됐거나 잘못되면 Supabase 가 `?error_description=...` 를 붙여 돌려보내고, 앱은 그걸 읽어 모달에 한국어로 보여 줍니다.
 
-1. 이메일을 입력하고 "계속" → `signInWithOtp({ email })`
-   - Supabase 가 그 주소로 **인증 코드**가 든 메일을 보냅니다. 처음 보는 이메일이면 회원도 함께 만듭니다(`shouldCreateUser: true`).
-   - 메일에 링크 대신 코드가 나오게 하려면 이메일 템플릿에 `{{ .Token }}` 을 넣어야 합니다 (README 체크리스트 참고).
-2. 화면이 "메일함을 확인해 주세요" 단계로 바뀝니다.
-3. 코드를 입력하고 "확인" → `verifyOtp({ email, token, type: 'email' })`
-4. 맞으면 Supabase 가 토큰을 줍니다. → 로그인 완료
+**보조 경로: 코드로 로그인** (자체 SMTP 를 연결하고 템플릿에 `{{ .Token }}` 을 넣은 경우에만)
 
-## 1단계 C: 휴대 전화 코드로 로그인
+- 같은 단계의 "코드를 받으셨나요? 코드로 로그인하기" 를 누르면 코드 입력칸이 나옵니다.
+- 코드를 넣으면 `verifyOtp({ email, token, type: 'email' })` 로 바로 로그인합니다. 링크와 달리 다른 기기에서 메일을 봐도 됩니다.
+- 무료 플랜 기본 메일에는 코드가 없어서, 그 전까지는 링크만 쓰면 됩니다.
 
-이메일과 같습니다. 다른 점은:
-
-- 번호를 국제 형식(E.164)으로 바꿔 보냅니다: `010-1234-5678` → `+821012345678` (`frontend/src/lib/phone.ts`)
-- `signInWithOtp({ phone })` → 문자 발송 → `verifyOtp({ phone, token, type: 'sms' })`
-- 문자는 Supabase 가 직접 보내지 않고, 대시보드에 연결한 SMS 업체(Twilio 등)를 통해 보냅니다.
+> 기본 메일 발송기는 Supabase 조직 팀원 이메일에만, 시간당 약 2통만 보냅니다. 출시 전에 자체 SMTP(예: Resend)를 연결하세요. (README 3-4 참고)
 
 ## 2단계: 로그인 후 - 백엔드에 "나 누구야?" 물어보기
 
@@ -129,7 +132,10 @@ Authorization: Bearer <access token>
 | --- | --- | --- |
 | "로그인 서버 설정이 아직 끝나지 않았어요" | `frontend/.env` 가 비어 있음 | `.env` 채우고 `npm run dev` 다시 실행 |
 | "이 로그인 방식은 아직 준비 중이에요" | 대시보드에서 해당 Provider 가 꺼져 있음 | Sign In / Providers 에서 Enable |
+| 카카오 화면에 `KOE006`, `KOE205` 등 | 카카오 앱 설정 문제 | README 3-3 의 오류 표 참고 |
+| "로그인 링크는 메일을 요청한 같은 브라우저에서 열어 주세요" | 다른 브라우저/기기에서 링크를 엶 | 메일을 요청한 브라우저에서 다시 열기, 또는 메일 다시 받기 |
+| "링크나 코드가 만료되었거나 맞지 않아요" | 오래된 링크/코드 | "메일 다시 보내기" |
+| 메일이 안 옴 | 기본 발송기는 조직 팀원 이메일에만, 시간당 약 2통 | 팀원 이메일로 테스트하거나 자체 SMTP 연결 |
 | Google 화면에서 `redirect_uri_mismatch` | Google Console 의 redirect URI 가 틀림 | `https://<ref>.supabase.co/auth/v1/callback` 정확히 입력 |
 | 로그인 후 엉뚱한 주소로 감 | Redirect URLs 에 앱 주소가 없음 | URL Configuration 에 추가 |
-| "코드가 만료되었거나 맞지 않아요" | 코드 오타 또는 만료 | "다시 보내기" |
 | "서버(/me) 확인에 실패했어요" | 백엔드 꺼짐, CORS, `SUPABASE_URL` 불일치 | 백엔드 실행/로그 확인 |

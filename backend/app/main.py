@@ -21,7 +21,6 @@ app.add_middleware(
 class Me(BaseModel):
     id: str
     email: str | None = None
-    phone: str | None = None
     provider: str | None = None
 
 
@@ -35,6 +34,5 @@ def me(claims: Annotated[dict[str, Any], Depends(current_claims)]) -> Me:
     return Me(
         id=claims["sub"],
         email=claims.get("email") or None,
-        phone=claims.get("phone") or None,
         provider=(claims.get("app_metadata") or {}).get("provider"),
     )

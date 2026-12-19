@@ -24,24 +24,29 @@ test('첫 진입 시 로그인 모달이 뜨고, 닫으면 게스트 모드', as
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/auth/v1/settings', (route) =>
-    route.fulfill({ json: { external: { google: true, email: true, apple: false, phone: false } } }),
+    route.fulfill({ json: { external: { google: true, email: true, kakao: false } } }),
   )
   await page.route('**/auth/v1/otp**', (route) => route.fulfill({ json: {} }))
 })
 
-test('이메일 → 코드 입력 단계', async ({ page }, info) => {
+test('이메일 → 로그인 링크 안내 단계 (+ 코드 보조 입력)', async ({ page }, info) => {
   await page.goto('/')
   await page.getByRole('textbox', { name: '이메일 주소' }).fill('me@example.com')
   await page.getByRole('button', { name: '계속', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '메일함을 확인해 주세요' })).toBeVisible()
-  await page.getByRole('textbox', { name: '인증 코드' }).fill('123456')
+  await expect(page.getByRole('heading', { name: '메일함에서 로그인 링크를 눌러 주세요' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: shot('email-link', info.project.name), animations: 'disabled' })
+
+  await page.getByRole('button', { name: /코드를 받으셨나요/ }).click()
+  await page.getByRole('textbox', { name: '인증 코드' }).fill('123456')
+  await page.mouse.move(0, 0)
+  await page.getByRole('textbox', { name: '인증 코드' }).blur()
   await page.screenshot({ path: shot('email-code', info.project.name), animations: 'disabled' })
 })
 
-test('켜지지 않은 Apple 로그인은 안내 문구를 보여준다', async ({ page }, info) => {
+test('켜지지 않은 로그인 방식은 안내 문구를 보여준다', async ({ page }, info) => {
   await page.goto('/')
-  await page.getByRole('button', { name: /Apple로 계속하기/ }).click()
+  await page.getByRole('button', { name: '카카오 로그인' }).click()
   await expect(page.getByRole('alert')).toContainText('아직 준비 중')
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: shot('provider-disabled', info.project.name), animations: 'disabled' })

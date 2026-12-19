@@ -24,14 +24,15 @@ function StatefulAuth({ base }: { base: AuthState }) {
 }
 
 describe('LoginModal', () => {
-  it('네 가지 로그인 방법을 보여준다', () => {
+  it('세 가지 로그인 방법(Google, 카카오, 이메일)만 보여준다', () => {
     renderModal(fakeAuth())
     expect(screen.getByRole('dialog', { name: '로그인 또는 회원가입' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Google 계정으로 계속하기/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Apple로 계속하기/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /휴대 전화 번호로 계속하기/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '카카오 로그인' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: '이메일 주소' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '계속' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apple/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /휴대 전화/ })).not.toBeInTheDocument()
   })
 
   it('닫기(X)를 누르면 게스트 모드가 되고, 헤더의 로그인으로 다시 열 수 있다', async () => {
@@ -48,7 +49,17 @@ describe('LoginModal', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
-  it('이메일을 입력하고 계속을 누르면 코드 입력 단계로 넘어가고, 코드를 검증한다', async () => {
+  it('Google, 카카오 버튼은 각 provider 로 OAuth 를 시작한다', async () => {
+    const user = userEvent.setup()
+    const auth = fakeAuth()
+    renderModal(auth)
+    await user.click(screen.getByRole('button', { name: /Google 계정으로 계속하기/ }))
+    await user.click(screen.getByRole('button', { name: '카카오 로그인' }))
+    expect(auth.signInWithProvider).toHaveBeenNthCalledWith(1, 'google')
+    expect(auth.signInWithProvider).toHaveBeenNthCalledWith(2, 'kakao')
+  })
+
+  it('이메일을 입력하고 계속을 누르면 "링크를 눌러 주세요" 단계로 넘어간다', async () => {
     const user = userEvent.setup()
     const auth = fakeAuth()
     renderModal(auth)
@@ -56,11 +67,29 @@ describe('LoginModal', () => {
     await user.type(screen.getByRole('textbox', { name: '이메일 주소' }), 'me@example.com')
     await user.click(screen.getByRole('button', { name: '계속' }))
 
-    expect(auth.sendEmailCode).toHaveBeenCalledWith('me@example.com')
-    expect(await screen.findByRole('heading', { name: '메일함을 확인해 주세요' })).toBeInTheDocument()
+    expect(auth.sendEmailLink).toHaveBeenCalledWith('me@example.com')
+    expect(
+      await screen.findByRole('heading', { name: '메일함에서 로그인 링크를 눌러 주세요' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('me@example.com')).toBeInTheDocument()
+    // 코드 입력은 기본으로 숨겨져 있다
+    expect(screen.queryByRole('textbox', { name: '인증 코드' })).not.toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: '메일 다시 보내기' }))
+    expect(auth.sendEmailLink).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText('메일을 다시 보냈어요.')).toBeInTheDocument()
+  })
+
+  it('"코드를 받으셨나요?"를 누르면 코드로도 로그인할 수 있다', async () => {
+    const user = userEvent.setup()
+    const auth = fakeAuth()
+    renderModal(auth)
+    await user.type(screen.getByRole('textbox', { name: '이메일 주소' }), 'me@example.com')
+    await user.click(screen.getByRole('button', { name: '계속' }))
+
+    await user.click(await screen.findByRole('button', { name: /코드를 받으셨나요/ }))
     await user.type(screen.getByRole('textbox', { name: '인증 코드' }), '123456')
-    await user.click(screen.getByRole('button', { name: '확인' }))
+    await user.click(screen.getByRole('button', { name: '코드로 로그인' }))
     expect(auth.verifyEmailCode).toHaveBeenCalledWith('me@example.com', '123456')
   })
 
@@ -70,7 +99,7 @@ describe('LoginModal', () => {
     renderModal(auth)
     await user.type(screen.getByRole('textbox', { name: '이메일 주소' }), 'not-an-email')
     await user.click(screen.getByRole('button', { name: '계속' }))
-    expect(auth.sendEmailCode).not.toHaveBeenCalled()
+    expect(auth.sendEmailLink).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('이메일 주소를 다시 확인해 주세요')
   })
 
@@ -80,23 +109,13 @@ describe('LoginModal', () => {
       signInWithProvider: vi.fn().mockResolvedValue('이 로그인 방식은 아직 준비 중이에요.'),
     })
     renderModal(auth)
-    await user.click(screen.getByRole('button', { name: /Apple로 계속하기/ }))
-    expect(auth.signInWithProvider).toHaveBeenCalledWith('apple')
+    await user.click(screen.getByRole('button', { name: '카카오 로그인' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('아직 준비 중')
   })
 
-  it('휴대 전화 번호는 +82 형식으로 바꿔 코드를 요청하고 6자리 코드를 검증한다', async () => {
-    const user = userEvent.setup()
-    const auth = fakeAuth()
-    renderModal(auth)
-    await user.click(screen.getByRole('button', { name: /휴대 전화 번호로 계속하기/ }))
-    await user.type(screen.getByRole('textbox', { name: '휴대 전화 번호' }), '010-1234-5678')
-    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
-    expect(auth.sendPhoneCode).toHaveBeenCalledWith('+821012345678')
-
-    await user.type(await screen.findByRole('textbox', { name: '인증 코드' }), '654321')
-    await user.click(screen.getByRole('button', { name: '확인' }))
-    expect(auth.verifyPhoneCode).toHaveBeenCalledWith('+821012345678', '654321')
+  it('메일 링크로 돌아왔을 때의 오류(redirectError)를 바로 보여준다', () => {
+    renderModal(fakeAuth({ redirectError: '로그인 링크가 만료되었어요. 메일을 다시 받아 주세요.' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('로그인 링크가 만료')
   })
 
   it('Escape 키로도 닫힌다', async () => {
