@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mockApi, photoUrl, servePhotos, settle, shot, signInAs } from './helpers'
+import { mockApi, noHorizontalOverflow, photoUrl, servePhotos, settle, shot, signInAs } from './helpers'
 
 // 다이어리 화면 흐름: 목록 → 새 다이어리 → 상세(전/후 슬라이더) → 동의 → 카메라 촬영 → D+28 정산
 // 백엔드는 전부 가로채서(mock) 서버 없이 화면만 시험한다. 실제 API 동작은 backend/tests 가 검증한다.
@@ -102,6 +102,7 @@ test('다이어리 목록: 상태 칩 필터', async ({ page }, info) => {
   await expect(page.getByRole('heading', { name: '예후 다이어리' })).toBeVisible()
   await expect(page.getByRole('tab', { name: /전체 3/ })).toBeVisible()
   await expect(page.getByText('붉은기 완화 기록 72%')).toBeVisible()
+  expect(await noHorizontalOverflow(page)).toBe(true)
   await settle(page)
   await page.screenshot({ path: shot('diary-list', info.project.name), fullPage: true, animations: 'disabled' })
 
@@ -183,6 +184,7 @@ test('D+28 정산 → ROI 결과', async ({ page }, info) => {
   await page.getByLabel('실제 다운타임 (일)').fill('3')
   await page.getByRole('button', { name: '#볼패임없음' }).click()
   await page.getByRole('button', { name: '#속건조개선' }).click()
+  expect(await noHorizontalOverflow(page)).toBe(true)
   await page.getByRole('form', { name: 'D+28 정산' }).scrollIntoViewIfNeeded()
   await settle(page)
   await page.screenshot({ path: shot('settle-form', info.project.name), animations: 'disabled' })

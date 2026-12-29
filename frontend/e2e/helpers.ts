@@ -95,3 +95,8 @@ export async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready)
   await page.mouse.move(0, 0)
 }
+
+/** 좁은 화면에서 가로 스크롤이 생기지 않았는지 (넘친 요소가 버튼을 가리는 문제 방지) */
+export async function noHorizontalOverflow(page: Page) {
+  return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+}

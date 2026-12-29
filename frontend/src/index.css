@@ -360,6 +360,13 @@ select, textarea { font: inherit; color: inherit; }
 
 /* page shell (공책 한 장) */
 .sheet-page { padding: 28px 0 48px; display: grid; gap: 14px; align-content: start; }
+/* 넓은 내용(긴 칩, 입력창)이 있어도 좁은 화면에서 가로로 넘치지 않게.
+   grid 의 기본 열은 내용의 최소 너비까지 늘어나고, fieldset 은 기본 min-inline-size 가 min-content 라서
+   글꼴이 조금만 넓어도(예: CI 의 대체 글꼴) 화면 밖으로 밀려 버튼이 가려진다. */
+.sheet-page { grid-template-columns: minmax(0, 1fr); }
+fieldset { min-inline-size: 0; min-width: 0; }
+.row-field input, .inline-add input { width: 100%; min-width: 0; }
+.proc-tags li { overflow-wrap: anywhere; }
 .sheet-page.center { justify-items: center; text-align: center; padding-top: 72px; }
 .sheet-page.center .muted { max-width: 34ch; word-break: keep-all; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
