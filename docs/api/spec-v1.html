@@ -57,7 +57,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <li><strong>로그인 API 2개 삭제.</strong> 게스트 토큰(1-1)과 소셜 로그인(1-2)은 Supabase Auth 가 처리하고, 우리 서버는 토큰 검증만 합니다 (A-1, A-2, B-3).</li>
 <li><strong>게스트 → 회원 전환은 대부분 자동.</strong> <code>linkIdentity</code> 는 user id 가 그대로라 병합할 것이 없고, 이미 가입된 계정으로 로그인한 예외만 <code>POST /auth/merge-guest</code> 를 씁니다 (A-3).</li>
 <li><strong>모든 ID 는 UUID</strong>, 사진·프로필 이미지는 비공개 버킷 + Supabase 10분 서명 URL (B-4, B-5).</li>
-<li><strong>오류 코드 6개 → 18개</strong>, 오류 본문에 <code>request_id</code> 추가. 채팅 SSE 에 <code>error</code> 이벤트, 역질문 칩 모양, 의료 면책 문구 <code>disclaimer</code> 추가 (B-10, B-11).</li>
+<li><strong>오류 코드 6개 → 18개</strong>(서버 오류 500, AI 공급자 오류 503 포함), 오류 본문에 <code>request_id</code> 추가. 요청 한도 초과는 429 (B-14). 채팅 SSE 에 <code>error</code> 이벤트, 역질문 칩 모양, 의료 면책 문구 <code>disclaimer</code> 추가 (B-10, B-11).</li>
 <li><strong>서버 간 호출 보안.</strong> AICC 웹훅은 HMAC 서명 + 타임스탬프, 해피콜 트리거와 병원 태그 추출은 <code>X-Service-Secret</code> 서버 내부용 (B-12).</li>
 <li><strong>이메일 로그인 유지</strong>, 프로필 수정(6-2)에서 이메일은 빠짐 (A-5, B-9).</li>
 <li><strong>새로 제안한 API 9개</strong> (일정 수정, 채팅 이어보기, 리포트 다시 보기, 동의, 알림 등). 전체 26 − 2 + 9 = <strong>33개</strong> (B-1, C).</li>
@@ -85,10 +85,6 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <tr>
 <td><span class="tag tag-del">🗑️ 삭제 (A-1)</span></td>
 <td>v0 에 있었지만 v1 에서 없어진 API</td>
-</tr>
-<tr>
-<td><span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
-<td>openapi.yaml 에는 반영돼 있지만 spec-changes.md 에 항목이 없는 변경. 맨 아래 <a href="#%EB%B6%80%EB%A1%9D-spec-changesmd-%EC%97%90-%EC%95%84%EC%A7%81-%EC%97%86%EB%8A%94-%EB%B3%80%EA%B2%BD">부록</a> 에 모아 둠</td>
 </tr>
 <tr>
 <td><span class="tag tag-mock">🤖 mock</span></td>
@@ -269,7 +265,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <tr>
 <td>500</td>
 <td>INTERNAL_ERROR</td>
-<td>서버 내부 오류 (openapi.yaml 에 응답 정의는 아직 없음)</td>
+<td>예상하지 못한 서버 오류. <strong>모든 API</strong> 에서 날 수 있음 (<code>request_id</code> 로 로그 확인)</td>
 <td>🆕</td>
 </tr>
 <tr>
@@ -285,14 +281,14 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <td></td>
 </tr>
 <tr>
-<td>—</td>
+<td>503</td>
 <td>AI_UNAVAILABLE</td>
-<td>AI 공급자 오류. 채팅 SSE <code>error</code> 이벤트의 <code>code</code> 로 사용 (HTTP 상태는 openapi.yaml 에 정의 없음)</td>
+<td>AI(LLM/Vision/AICC) 공급자 오류 또는 시간 초과. AI 를 쓰는 4-2, 4-3, 5-4, 7-1, 7-2 에서만. <code>Retry-After</code> 헤더를 함께 줌. 4-2 는 스트림이 시작된 뒤면 SSE <code>error</code> 이벤트로 같은 코드</td>
 <td>🆕</td>
 </tr>
 </tbody>
 </table>
-<hr />
+<h2 id="아래-각-api-의-오류-줄에서는-모든-api-공통인-500-internal_error-를-생략합니다">아래 각 API 의 <strong>오류</strong> 줄에서는 모든 API 공통인 <code>500 INTERNAL_ERROR</code> 를 생략합니다.</h2>
 <h2 id="1-전체-엔드포인트-요약표-총-33개--변경-b-1">1. 전체 엔드포인트 요약표 (총 33개) <span class="tag tag-chg">✏️ 변경 (B-1)</span></h2>
 <p>v0 표는 실제로 26개였습니다 (&quot;22개&quot; 는 이전 숫자). v1 = 26 − 2(삭제) + 9(제안) = <strong>33개</strong>.
 🆕 API 의 번호(1-4, 3-5, 4-4 ~ 4-6, 6-7 ~ 6-10)는 이 문서에서 붙인 것이고, openapi.yaml 에는 <code>x-spec-id</code> 없이 <code>x-status: proposed</code> 로만 표시돼 있습니다.</p>
@@ -825,7 +821,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 </tr>
 </tbody>
 </table>
-<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4: <code>memory_profile_id</code> 삭제, B-7: <code>updated_recovery_factor</code> → <code>personal_recovery_factor</code>, B-8: <code>caused_by_history</code> 문자열 → <code>caused_by</code> 객체)</span> · <code>histories</code> 포함 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4: <code>memory_profile_id</code> 삭제, B-7: <code>updated_recovery_factor</code> → <code>personal_recovery_factor</code>, B-8: <code>caused_by_history</code> 문자열 → <code>caused_by</code> 객체)</span> · <code>histories</code> 포함 <span class="tag tag-chg">✏️ 변경 (B-15)</span></p>
 <pre><code class="language-json">{
   &quot;saved_count&quot;: 1,
   &quot;personal_recovery_factor&quot;: 1.15,
@@ -896,7 +892,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 </tr>
 <tr>
 <td>histories[].source</td>
-<td><code>MANUAL</code> (직접 추가) | <code>DIARY</code> (다이어리 정산에서 자동 생성) <span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
+<td><code>MANUAL</code> (직접 추가) | <code>DIARY</code> (다이어리 정산에서 자동 생성) <span class="tag tag-chg">✏️ 변경 (B-15)</span></td>
 </tr>
 <tr>
 <td>histories[].diary_status</td>
@@ -995,7 +991,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 </tr>
 </tbody>
 </table>
-<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-13: <code>month</code> → <code>from</code>/<code>to</code>)</span> · 촬영 마커에 <code>checkpoint_id</code>, <code>day_offset</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-13: <code>month</code> → <code>from</code>/<code>to</code>)</span> · 촬영 마커에 <code>checkpoint_id</code>, <code>day_offset</code> 추가 <span class="tag tag-chg">✏️ 변경 (B-16)</span></p>
 <pre><code class="language-json">{
   &quot;from&quot;: &quot;2026-12-01&quot;,
   &quot;to&quot;: &quot;2026-12-31&quot;,
@@ -1144,7 +1140,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <h4 id="3-5-patch-schedulesschedule_id--제안-c">3-5 PATCH /schedules/{schedule_id} <span class="tag tag-new">🆕 제안 (C)</span></h4>
 <p><strong>Method / URI</strong>: <code>PATCH /schedules/{schedule_id}</code></p>
 <p><strong>설명</strong>: 일정 수정. v0 에는 수정 수단이 없어서 지우고 다시 만들어야 했습니다. openapi.yaml 설명은 &quot;보낸 필드만 바꿉니다 (부분 수정)&quot; 입니다.</p>
-<p><strong>Request</strong> (Path <code>schedule_id</code> + JSON) — 3-3 과 같은 필드</p>
+<p><strong>Request</strong> (Path <code>schedule_id</code> + JSON) — 3-3 과 같은 필드, 모두 선택 (부분 수정)</p>
 <table>
 <thead>
 <tr>
@@ -1159,21 +1155,21 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <tr>
 <td>title</td>
 <td>String</td>
-<td>Y*</td>
+<td>N</td>
 <td>1~40자</td>
 <td>일정 제목</td>
 </tr>
 <tr>
 <td>event_date</td>
 <td>String (date)</td>
-<td>Y*</td>
+<td>N</td>
 <td>YYYY-MM-DD</td>
 <td>일정 날짜</td>
 </tr>
 <tr>
 <td>importance</td>
 <td>String</td>
-<td>Y*</td>
+<td>N</td>
 <td><code>HIGH</code> | <code>NORMAL</code></td>
 <td>중요도</td>
 </tr>
@@ -1186,7 +1182,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 </tr>
 </tbody>
 </table>
-<p>* ⚠️ openapi.yaml 은 3-3 과 같은 스키마(<code>ScheduleInput</code>)를 그대로 써서 세 필드가 <strong>필수</strong>로 되어 있습니다. 설명(부분 수정)과 맞지 않으므로 둘 중 하나를 고쳐야 합니다.</p>
+<p>필수 필드는 없지만 <strong>최소 1개 필드</strong>는 보내야 합니다 (하나도 없으면 400). 스키마: <code>ScheduleUpdate</code> (<code>minProperties: 1</code>).</p>
 <p><strong>Response 200</strong>: 3-3 Response 와 같은 모양 (수정된 일정).</p>
 <p><strong>오류</strong>: 400, 401, 403, 404</p>
 <hr />
@@ -1194,7 +1190,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <h4 id="4-1-post-chatattachments-guest-허용--변경-b-2-요약표-번호를-상세-기준으로-통일">4-1 POST /chat/attachments (GUEST 허용) <span class="tag tag-chg">✏️ 변경 (B-2: 요약표 번호를 상세 기준으로 통일)</span></h4>
 <p><strong>Method / URI</strong>: <code>POST /chat/attachments</code> (multipart/form-data)</p>
 <p><strong>설명</strong>: 견적서 사진 사전 업로드. 서버가 EXIF(위치정보 등)를 지우고 webp 로 바꿔 <code>chat-attachments/{user_id}/{id}.webp</code> 에 저장합니다. OCR 은 4-2 에서 <code>attachment_id</code> 를 받았을 때 수행합니다.
-요청 한도: 게스트 10회/시간, 회원 30회/시간 🆕 (B-10, review.md R-6).</p>
+요청 한도: 게스트 10회/시간, 회원 30회/시간 🆕 (B-14, review.md R-6).</p>
 <p><strong>Request</strong> (Multipart)</p>
 <table>
 <thead>
@@ -1216,14 +1212,14 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 </tr>
 </tbody>
 </table>
-<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4, B-5)</span> · <code>expires_at</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4, B-5)</span> · <code>expires_at</code> 추가 <span class="tag tag-chg">✏️ 변경 (B-17)</span></p>
 <pre><code class="language-json">{
   &quot;attachment_id&quot;: &quot;0b7e3a62-5d0c-4f1e-9a43-2c8d7b6e1f10&quot;,
   &quot;preview_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/chat-attachments/7c9e6679-7425-40de-944b-e07fc1f90ae7/0b7e3a62-5d0c-4f1e-9a43-2c8d7b6e1f10.webp?token=...&quot;,
   &quot;expires_at&quot;: &quot;2026-12-15T22:10:00+09:00&quot;
 }
 </code></pre>
-<p><code>expires_at</code> 의 의미는 openapi.yaml 에 설명이 없습니다 (서명 URL 만료 시각으로 보임).</p>
+<p><code>expires_at</code> = <code>preview_url</code> 서명 URL 의 만료 시각 (발급 후 10분). 지나면 4-5 로 다시 받습니다.</p>
 <p><strong>오류</strong>: 400, 401, 413, 415, 429</p>
 <h4 id="4-2-post-chatstream-sse-guest-허용--mock--변경-b-2">4-2 POST /chat/stream (SSE, GUEST 허용) <span class="tag tag-mock">🤖 mock</span> <span class="tag tag-chg">✏️ 변경 (B-2)</span></h4>
 <p><strong>Method / URI</strong>: <code>POST /chat/stream</code> (<code>Accept: text/event-stream</code>)</p>
@@ -1232,7 +1228,7 @@ footer{color:var(--muted);font-size:12px;margin-top:48px}
 <li>이벤트 순서(한 턴): <code>session_init</code> → <code>agent_status</code>* → (<code>slot_elicitation</code> 으로 끝나거나) → <code>ui_quote_report</code>? → <code>message_delta</code>* → <code>done</code>. 실패 시 어디서든 <code>error</code> 후 종료.</li>
 <li>15초마다 <code>: keep-alive</code> 주석 줄을 보내 프록시가 연결을 끊지 않게 합니다.</li>
 <li>게스트는 장기 기억/일정이 없으므로 <code>memory_warnings</code>, <code>schedule_and_cooltime</code> 의 배열이 비어 있습니다.</li>
-<li>요청 한도: 게스트 20턴/일, 회원 100턴/일 (LLM 비용 보호).</li>
+<li>요청 한도: 게스트 20턴/일, 회원 100턴/일 (LLM 비용 보호). 🆕 (B-14)</li>
 <li><strong>구현 초기(mock)</strong>: LLM 없이 아래 예시 리포트를 이벤트 순서대로 흘려보냅니다. 세션/메시지/리포트 저장은 실제 DB 에 합니다 (A-6).</li>
 </ul>
 <p><strong>Request</strong> (JSON)</p>
@@ -1308,7 +1304,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <tr>
 <td>agent_status</td>
 <td><code>{step, display_text}</code></td>
-<td>진행 상황. <code>step</code>: <code>READING_ATTACHMENT</code> | <code>MAPPING_PROCEDURES</code> | <code>CRAWLING_CLINIC_ENV</code> | <code>CHECKING_MEMORY</code> | <code>CHECKING_SCHEDULE</code> | <code>WRITING_REPORT</code> <span class="tag tag-undoc">✏️ 변경 (미기재: step 값 목록 확정)</span></td>
+<td>진행 상황. <code>step</code>: <code>READING_ATTACHMENT</code> | <code>MAPPING_PROCEDURES</code> | <code>CRAWLING_CLINIC_ENV</code> | <code>CHECKING_MEMORY</code> | <code>CHECKING_SCHEDULE</code> | <code>WRITING_REPORT</code> <span class="tag tag-chg">✏️ 변경 (B-18)</span></td>
 </tr>
 <tr>
 <td>slot_elicitation</td>
@@ -1333,7 +1329,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <tr>
 <td>error</td>
 <td><code>{code, message}</code></td>
-<td>🆕 (B-11) 스트림 중 실패. <code>code</code> 는 공통 에러 코드 (예 <code>AI_UNAVAILABLE</code>)</td>
+<td>🆕 (B-11) 스트림 중 실패. <code>code</code> 는 공통 에러 코드 (AI 공급자 실패는 <code>AI_UNAVAILABLE</code>, 그 밖은 <code>INTERNAL_ERROR</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -1349,7 +1345,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 }
 </code></pre>
 <p><code>ui_quote_report</code> 예시 (4-6 응답과 같은 모양)
-<span class="tag tag-chg">✏️ 변경 (B-4: UUID, B-8: <code>matched_history_id</code>, B-11: <code>disclaimer</code>)</span> · <code>report_id</code> 외에 <code>session_id</code>, <code>created_at</code> 추가, <code>depth: &quot;4.5mm&quot;</code> → <code>depth_mm: 4.5</code>, <code>downtime_conflicts[].schedule_id</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<span class="tag tag-chg">✏️ 변경 (B-4: UUID, B-8: <code>matched_history_id</code>, B-11: <code>disclaimer</code>)</span> · <code>report_id</code> 외에 <code>session_id</code>, <code>created_at</code> 추가, <code>depth: &quot;4.5mm&quot;</code> → <code>depth_mm: 4.5</code>, <code>downtime_conflicts[].schedule_id</code> 추가 <span class="tag tag-chg">✏️ 변경 (B-18)</span></p>
 <pre><code class="language-json">{
   &quot;report_id&quot;: &quot;3f2504e0-4f89-41d3-9a0c-0305e82c3301&quot;,
   &quot;session_id&quot;: &quot;16fd2706-8baf-433b-82eb-8c7fada847da&quot;,
@@ -1413,7 +1409,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <tbody>
 <tr>
 <td>price_analysis.verdict</td>
-<td><code>CHEAP</code> | <code>REASONABLE</code> | <code>EXPENSIVE</code> | <code>UNKNOWN</code> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 예시는 <code>REASONABLE</code> 만, <code>UNKNOWN</code> 은 시세 데이터가 없을 때 - review.md Q-4)</span></td>
+<td><code>CHEAP</code> | <code>REASONABLE</code> | <code>EXPENSIVE</code> | <code>UNKNOWN</code> <span class="tag tag-chg">✏️ 변경 (B-18: <code>UNKNOWN</code> 은 시세 데이터가 없을 때 - review.md Q-4)</span></td>
 </tr>
 <tr>
 <td>price_analysis 의 금액·비율</td>
@@ -1421,7 +1417,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 </tr>
 <tr>
 <td>downtime_conflicts[].risk_level</td>
-<td><code>SAFE</code> | <code>CAUTION</code> | <code>HIGH_RISK</code> <span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
+<td><code>SAFE</code> | <code>CAUTION</code> | <code>HIGH_RISK</code> <span class="tag tag-chg">✏️ 변경 (B-18)</span></td>
 </tr>
 <tr>
 <td>clinic_env.clinic_name</td>
@@ -1436,7 +1432,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <p><code>done</code> 예시:</p>
 <pre><code class="language-json">{&quot;session_id&quot;: &quot;16fd2706-8baf-433b-82eb-8c7fada847da&quot;, &quot;draft_report_id&quot;: &quot;3f2504e0-4f89-41d3-9a0c-0305e82c3301&quot;}
 </code></pre>
-<p><strong>오류</strong> (스트림 시작 전): 400, 401, 404, 429</p>
+<p><strong>오류</strong> (스트림 시작 전): 400, 401, 404, 429, 503 <code>AI_UNAVAILABLE</code></p>
 <h4 id="4-3-post-clinicsenv-extract-서버-내부용--mock--변경-b-12-d-10">4-3 POST /clinics/env-extract (서버 내부용) <span class="tag tag-mock">🤖 mock</span> <span class="tag tag-chg">✏️ 변경 (B-12, D-10)</span></h4>
 <p><strong>Method / URI</strong>: <code>POST /clinics/env-extract</code> · 인증: <code>X-Service-Secret</code> (Bearer 아님)</p>
 <p><strong>설명</strong>: 병원 리뷰 수집 + 운영 환경 태그 추출. 채팅 파이프라인이 내부 함수로 직접 부르므로 <strong>브라우저에 공개하지 않습니다</strong> (크롤링 남용 방지). HTTP 로는 관리자/배치가 캐시를 미리 채울 때만 부릅니다.
@@ -1473,11 +1469,11 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <td>Boolean</td>
 <td>N</td>
 <td>기본 false</td>
-<td>캐시를 무시하고 다시 수집 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
+<td>캐시를 무시하고 다시 수집 <span class="tag tag-chg">✏️ 변경 (B-19)</span></td>
 </tr>
 </tbody>
 </table>
-<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-19)</span></p>
 <pre><code class="language-json">{
   &quot;clinic_id&quot;: &quot;5e2b7c10-9a3d-4f6b-8c21-0d4e6f8a9b01&quot;,
   &quot;clinic_name&quot;: &quot;강남 A의원&quot;,
@@ -1488,7 +1484,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 }
 </code></pre>
 <p><code>discarded_sentence_count</code> = 버린 문장 수, <code>expires_at</code> = 캐시 만료 (수집 후 7일).</p>
-<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code>, 502 <code>EXTERNAL_CRAWL_TIMEOUT</code></p>
+<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code>, 502 <code>EXTERNAL_CRAWL_TIMEOUT</code>, 503 <code>AI_UNAVAILABLE</code></p>
 <h4 id="4-4-get-chatsessions-guest-허용--제안-c">4-4 GET /chat/sessions (GUEST 허용) <span class="tag tag-new">🆕 제안 (C)</span></h4>
 <p><strong>Method / URI</strong>: <code>GET /chat/sessions?limit=20&amp;cursor=</code></p>
 <p><strong>설명</strong>: 내 채팅 목록. 새로고침하거나 로그인한 뒤 게스트 때 대화를 다시 볼 수단이 v0 에 없었습니다.</p>
@@ -1612,7 +1608,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 </tr>
 </tbody>
 </table>
-<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-20)</span></p>
 <pre><code class="language-json">{
   &quot;counts&quot;: {&quot;ALL&quot;: 3, &quot;IN_RECOVERY&quot;: 1, &quot;SETTLED&quot;: 2},
   &quot;items&quot;: [
@@ -1767,7 +1763,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <p><strong>Method / URI</strong>: <code>GET /diaries/{diary_id}</code></p>
 <p><strong>설명</strong>: 예후 상세. 슬라이더 좌/우 비교 시점(D-0, D+1, D+4, D+28)을 바꿀 수 있도록 모든 체크포인트의 최신 촬영 + 일자별 Vision 판독을 줍니다. 모든 이미지 URL 은 10분 서명 URL.</p>
 <p><strong>Request</strong> (Path): <code>diary_id</code> (String uuid, Y)</p>
-<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-20)</span></p>
 <pre><code class="language-json">{
   &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
   &quot;title&quot;: &quot;울쎄라 300샷 + 쥬베룩 볼륨&quot;,
@@ -1822,6 +1818,8 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <ul>
 <li>얼굴 사진 별도 동의(<code>FACE_PHOTO</code>)가 없으면 <code>403 CONSENT_REQUIRED</code> 🆕 (C, B-10).</li>
 <li>같은 <code>day_offset</code> 으로 다시 올리면 새 촬영으로 저장되고 최신 것이 대표가 됩니다.</li>
+<li>이미 정산된(<code>SETTLED</code>) 다이어리에는 촬영을 추가할 수 없습니다 (<code>409 DIARY_ALREADY_SETTLED</code>). <span class="tag tag-chg">✏️ 변경 (B-21)</span></li>
+<li>요청 한도: 회원 30회/시간 (저장 용량, Vision 비용 보호). 초과하면 <code>429 RATE_LIMITED</code>. 🆕 (B-14, review.md R-6)</li>
 <li><strong>구현 초기(mock)</strong>: 사진 저장은 실제로 하고, <code>vision_verdict</code> 는 고정 예시값(<code>model_version: mock-v0</code>) (A-6, D-4).</li>
 </ul>
 <p><strong>Request</strong> (Path <code>diary_id</code> + Multipart)</p>
@@ -1881,7 +1879,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 </tbody>
 </table>
 <p><code>alignment_meta</code> 예: <code>{&quot;ghost_guide_on&quot;:true,&quot;landmark_match_score&quot;:0.92,&quot;yaw_diff_deg&quot;:1.8}</code></p>
-<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4, B-5)</span> · <code>checkpoint_id</code>, <code>captured_at</code>, <code>photo_purged</code>, <code>vision_verdict.model_version</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4, B-5)</span> · <code>checkpoint_id</code>, <code>captured_at</code>, <code>photo_purged</code>, <code>vision_verdict.model_version</code> 추가 <span class="tag tag-chg">✏️ 변경 (B-21)</span></p>
 <pre><code class="language-json">{
   &quot;checkup_id&quot;: &quot;d0c1e2f3-0004-4a5b-9c6d-7e8f9a0b0004&quot;,
   &quot;checkpoint_id&quot;: &quot;e7a1c2d4-0004-4c5e-8f00-1b4e28ba0004&quot;,
@@ -1929,7 +1927,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 </tr>
 </tbody>
 </table>
-<p><strong>오류</strong>: 400, 401, 403, 404, 409, 413, 415, 422 <code>IMAGE_QUALITY_TOO_LOW</code></p>
+<p><strong>오류</strong>: 400, 401, 403, 404, 409 <code>DIARY_ALREADY_SETTLED</code>, 413, 415, 422 <code>IMAGE_QUALITY_TOO_LOW</code>, 429 <code>RATE_LIMITED</code>, 503 <code>AI_UNAVAILABLE</code></p>
 <h4 id="5-5-post-diariesdiary_idsettle">5-5 POST /diaries/{diary_id}/settle</h4>
 <p><strong>Method / URI</strong>: <code>POST /diaries/{diary_id}/settle</code></p>
 <p><strong>설명</strong>: D+28 ROI 정산 + 장기 기억 반영. 다이어리를 <code>SETTLED</code> 로 바꾸고, 같은 내용을 장기 기억(<code>memory_histories</code>, <code>source: DIARY</code>)에 1건 만들거나 갱신합니다. 이미 정산된 다이어리는 <code>409 DIARY_ALREADY_SETTLED</code> 🆕 (B-10). 비용 계산은 AI 없이 산수로 합니다.</p>
@@ -2291,7 +2289,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 </tr>
 </tbody>
 </table>
-<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-22)</span></p>
 <pre><code class="language-json">{&quot;deleted&quot;: true, &quot;deleted_file_count&quot;: 8, &quot;unlinked_providers&quot;: [&quot;KAKAO&quot;]}
 </code></pre>
 <p><strong>오류</strong>: 400, 401, 403</p>
@@ -2440,7 +2438,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 </tr>
 </tbody>
 </table>
-<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 &quot;대상 건수 + 메시지 로그&quot; 설명만 있었고 v1 에서 모양 확정)</span></p>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-23)</span></p>
 <pre><code class="language-json">{
   &quot;base_date&quot;: &quot;2026-12-15&quot;,
   &quot;target_count&quot;: 2,
@@ -2452,7 +2450,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 }
 </code></pre>
 <p><code>status</code>: <code>SENT</code> | <code>DRY_RUN</code> | <code>SKIPPED_ALREADY_SENT</code> | <code>SKIPPED_NO_CONSENT</code></p>
-<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code></p>
+<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code>, 503 <code>AI_UNAVAILABLE</code></p>
 <h4 id="7-2-post-aiccinbound-webhook--mock--변경-b-12-d-9">7-2 POST /aicc/inbound-webhook <span class="tag tag-mock">🤖 mock</span> <span class="tag tag-chg">✏️ 변경 (B-12, D-9)</span></h4>
 <p><strong>Method / URI</strong>: <code>POST /aicc/inbound-webhook</code> (AICC 업체 → 우리 서버)</p>
 <p><strong>설명</strong>: 환자 답장 분류(Triage) + 병원 에스컬레이션.</p>
@@ -2547,7 +2545,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 <tbody>
 <tr>
 <td>triage_status</td>
-<td><code>NORMAL</code> | <code>WATCH</code> | <code>CRITICAL_ESCALATION</code> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 예시는 <code>CRITICAL_ESCALATION</code> 만)</span></td>
+<td><code>NORMAL</code> | <code>WATCH</code> | <code>CRITICAL_ESCALATION</code> <span class="tag tag-chg">✏️ 변경 (B-24)</span></td>
 </tr>
 <tr>
 <td>escalation_ticket</td>
@@ -2559,67 +2557,7 @@ data: {&quot;text&quot;:&quot;이 견적은 &quot;}
 </tr>
 </tbody>
 </table>
-<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code>, 404</p>
-<hr />
-<h2 id="부록-spec-changesmd-에-아직-없는-변경">부록: spec-changes.md 에 아직 없는 변경</h2>
-<p>openapi.yaml 에는 반영돼 있지만 <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/spec-changes.md">spec-changes.md</a> 에 항목이 없는 것들입니다 (본문에 &quot;<span class="tag tag-undoc">✏️ 변경 (미기재)</span>&quot; 로 표시). 대부분 v0 가 말로만 설명한 응답을 모양으로 확정한 것이고, 동작을 바꾼 것은 ★ 표시입니다.</p>
-<table>
-<thead>
-<tr>
-<th>API</th>
-<th>내용</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>2-1</td>
-<td>★ POST 응답이 장기 기억 전체(<code>histories</code> 포함)를 돌려줌. 이력에 <code>source: MANUAL | DIARY</code>, <code>diary_status</code>, <code>catalog_name</code></td>
-</tr>
-<tr>
-<td>3-1</td>
-<td><code>checkup_markers</code> 에 <code>checkpoint_id</code>, <code>day_offset</code> 추가. <code>to</code> 는 <code>from</code> 부터 최대 62일</td>
-</tr>
-<tr>
-<td>4-1</td>
-<td>응답에 <code>expires_at</code> 추가 (의미 설명 없음)</td>
-</tr>
-<tr>
-<td>4-2</td>
-<td>★ 층별 시술 깊이 <code>depth: &quot;4.5mm&quot;</code>(문자열) → <code>depth_mm: 4.5</code>(숫자). 리포트에 <code>session_id</code>, <code>created_at</code>, <code>downtime_conflicts[].schedule_id</code> 추가. <code>agent_status.step</code>, <code>price_analysis.verdict</code>(<code>CHEAP</code>/<code>REASONABLE</code>/<code>EXPENSIVE</code>/<code>UNKNOWN</code>), <code>risk_level</code>(<code>SAFE</code>/<code>CAUTION</code>/<code>HIGH_RISK</code>) 값 목록 확정</td>
-</tr>
-<tr>
-<td>4-3</td>
-<td>요청에 <code>force_refresh</code> 추가. 응답 모양 확정 (<code>clinic_id</code>, <code>discarded_sentence_count</code>, <code>from_cache</code>, <code>expires_at</code>)</td>
-</tr>
-<tr>
-<td>5-1, 5-3</td>
-<td>응답 모양 확정. 5-1 에 <code>limit</code>/<code>cursor</code> (decisions.md D-15)</td>
-</tr>
-<tr>
-<td>5-4</td>
-<td>응답에 <code>checkpoint_id</code>, <code>captured_at</code>, <code>photo_purged</code>, <code>vision_verdict.model_version</code> 추가. 409 응답 추가 (조건 설명 없음)</td>
-</tr>
-<tr>
-<td>6-6</td>
-<td>응답 모양 확정 (<code>deleted</code>, <code>deleted_file_count</code>, <code>unlinked_providers</code>)</td>
-</tr>
-<tr>
-<td>7-1</td>
-<td>응답 모양 확정 (<code>target_count</code>, <code>sent_count</code>, <code>logs[].status</code>). <code>AICC_CONTACT</code> 동의 조건 추가</td>
-</tr>
-<tr>
-<td>7-2</td>
-<td><code>triage_status</code> 값 목록 확정 (<code>NORMAL</code>/<code>WATCH</code>/<code>CRITICAL_ESCALATION</code>)</td>
-</tr>
-</tbody>
-</table>
-<p>openapi.yaml 안에서 확인이 필요한 점</p>
-<ul>
-<li>3-5 <code>PATCH /schedules/{schedule_id}</code>: 설명은 &quot;부분 수정&quot; 인데 스키마는 <code>title</code>, <code>event_date</code>, <code>importance</code> 가 필수입니다.</li>
-<li><code>INTERNAL_ERROR</code>, <code>AI_UNAVAILABLE</code>: 오류 코드는 있지만 어느 API 가 어떤 HTTP 상태로 돌려주는지 정의가 없습니다.</li>
-<li>5-4 경과 사진 업로드: review.md R-6 은 요청 한도(게스트 10회/시간, 회원 30회/시간)를 제안하지만 openapi.yaml 에는 <code>x-rate-limit</code> 과 429 응답이 없습니다.</li>
-<li>openapi.yaml 첫 설명은 게스트 허용 API 를 &quot;채팅, <code>/auth/me</code>&quot; 라고 적었지만, 실제로는 동의 API(6-7, 6-8)도 <code>x-guest-allowed: true</code> 입니다 (decisions.md D-1 과는 일치).</li>
-</ul>
+<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code>, 404, 503 <code>AI_UNAVAILABLE</code></p>
 
 <footer>docs/api/spec-v1.md 에서 생성한 단일 파일입니다. 외부 리소스를 불러오지 않습니다. 기준 문서는 openapi.yaml 입니다.</footer>
 </main></body></html>

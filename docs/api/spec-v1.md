@@ -10,7 +10,7 @@
 > - **로그인 API 2개 삭제.** 게스트 토큰(1-1)과 소셜 로그인(1-2)은 Supabase Auth 가 처리하고, 우리 서버는 토큰 검증만 합니다 (A-1, A-2, B-3).
 > - **게스트 → 회원 전환은 대부분 자동.** `linkIdentity` 는 user id 가 그대로라 병합할 것이 없고, 이미 가입된 계정으로 로그인한 예외만 `POST /auth/merge-guest` 를 씁니다 (A-3).
 > - **모든 ID 는 UUID**, 사진·프로필 이미지는 비공개 버킷 + Supabase 10분 서명 URL (B-4, B-5).
-> - **오류 코드 6개 → 18개**, 오류 본문에 `request_id` 추가. 채팅 SSE 에 `error` 이벤트, 역질문 칩 모양, 의료 면책 문구 `disclaimer` 추가 (B-10, B-11).
+> - **오류 코드 6개 → 18개**(서버 오류 500, AI 공급자 오류 503 포함), 오류 본문에 `request_id` 추가. 요청 한도 초과는 429 (B-14). 채팅 SSE 에 `error` 이벤트, 역질문 칩 모양, 의료 면책 문구 `disclaimer` 추가 (B-10, B-11).
 > - **서버 간 호출 보안.** AICC 웹훅은 HMAC 서명 + 타임스탬프, 해피콜 트리거와 병원 태그 추출은 `X-Service-Secret` 서버 내부용 (B-12).
 > - **이메일 로그인 유지**, 프로필 수정(6-2)에서 이메일은 빠짐 (A-5, B-9).
 > - **새로 제안한 API 9개** (일정 수정, 채팅 이어보기, 리포트 다시 보기, 동의, 알림 등). 전체 26 − 2 + 9 = **33개** (B-1, C).
@@ -25,7 +25,6 @@
 | ✏️ 변경 (B-4) | v0 에서 바뀐 부분. 괄호 안은 [spec-changes.md](spec-changes.md) 의 항목 번호 (`D-n` 은 [decisions.md](decisions.md)) |
 | 🆕 제안 (C) | v0 에 없던 API 나 필드. 새로 제안한 것 (spec-changes.md C) |
 | 🗑️ 삭제 (A-1) | v0 에 있었지만 v1 에서 없어진 API |
-| ✏️ 변경 (미기재) | openapi.yaml 에는 반영돼 있지만 spec-changes.md 에 항목이 없는 변경. 맨 아래 [부록](#부록-spec-changesmd-에-아직-없는-변경) 에 모아 둠 |
 | 🤖 mock | AI 가 필요한 API. 구현 초기에는 같은 모양의 고정 응답 (A-6, openapi `x-ai-stub: true`) |
 
 ---
@@ -90,11 +89,13 @@
 | 415 | UNSUPPORTED_MEDIA_TYPE | JPG/PNG/WEBP 가 아닌 파일 | 🆕 |
 | 422 | IMAGE_QUALITY_TOO_LOW | 얼굴 랜드마크 식별 불가 (어둡거나 흔들림) | |
 | 429 | RATE_LIMITED | 요청 한도 초과. `Retry-After` 헤더(초)를 함께 줌 | 🆕 |
-| 500 | INTERNAL_ERROR | 서버 내부 오류 (openapi.yaml 에 응답 정의는 아직 없음) | 🆕 |
+| 500 | INTERNAL_ERROR | 예상하지 못한 서버 오류. **모든 API** 에서 날 수 있음 (`request_id` 로 로그 확인) | 🆕 |
 | 501 | NOT_IMPLEMENTED | 아직 구현 전 (6-4 `format=pdf`) | 🆕 |
 | 502 | EXTERNAL_CRAWL_TIMEOUT | 병원 리뷰 수집 타임아웃 + 캐시도 없음 | |
-| — | AI_UNAVAILABLE | AI 공급자 오류. 채팅 SSE `error` 이벤트의 `code` 로 사용 (HTTP 상태는 openapi.yaml 에 정의 없음) | 🆕 |
+| 503 | AI_UNAVAILABLE | AI(LLM/Vision/AICC) 공급자 오류 또는 시간 초과. AI 를 쓰는 4-2, 4-3, 5-4, 7-1, 7-2 에서만. `Retry-After` 헤더를 함께 줌. 4-2 는 스트림이 시작된 뒤면 SSE `error` 이벤트로 같은 코드 | 🆕 |
 
+
+아래 각 API 의 **오류** 줄에서는 모든 API 공통인 `500 INTERNAL_ERROR` 를 생략합니다.
 ---
 
 ## 1. 전체 엔드포인트 요약표 (총 33개) ✏️ 변경 (B-1)
@@ -272,7 +273,7 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
 | └ reaction_tags | Array&lt;String&gt; | N | 최대 10개, 각 `#` + 1~20자 | `["#볼패임느낌","#통증심함"]` |
 | └ memo | String | N | 최대 300자 | 메모 |
 
-**Response 201** ✏️ 변경 (B-4: `memory_profile_id` 삭제, B-7: `updated_recovery_factor` → `personal_recovery_factor`, B-8: `caused_by_history` 문자열 → `caused_by` 객체) · `histories` 포함 ✏️ 변경 (미기재)
+**Response 201** ✏️ 변경 (B-4: `memory_profile_id` 삭제, B-7: `updated_recovery_factor` → `personal_recovery_factor`, B-8: `caused_by_history` 문자열 → `caused_by` 객체) · `histories` 포함 ✏️ 변경 (B-15)
 ```json
 {
   "saved_count": 1,
@@ -328,7 +329,7 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
 | saved_count | POST 응답에서만. 이번에 저장한 건수 |
 | personal_recovery_factor | 0.3~3.0. 1.00 = 평균 회복 속도, 클수록 회복이 느림 |
 | caution_principles[].caused_by | 이 주의 원리를 만든 이력 (눌러서 해당 이력으로 이동) ✏️ (B-8) |
-| histories[].source | `MANUAL` (직접 추가) \| `DIARY` (다이어리 정산에서 자동 생성) ✏️ 변경 (미기재) |
+| histories[].source | `MANUAL` (직접 추가) \| `DIARY` (다이어리 정산에서 자동 생성) ✏️ 변경 (B-15) |
 | histories[].diary_status | `IN_RECOVERY` \| `SETTLED` \| null |
 | histories[].catalog_name | 표준 이름 매핑 결과 (실패 시 null) |
 
@@ -381,7 +382,7 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
 | from | String (date) | Y | YYYY-MM-DD | 시작일 |
 | to | String (date) | Y | YYYY-MM-DD, 포함(inclusive), `from` 부터 최대 62일 | 종료일 |
 
-**Response 200** ✏️ 변경 (B-13: `month` → `from`/`to`) · 촬영 마커에 `checkpoint_id`, `day_offset` 추가 ✏️ 변경 (미기재)
+**Response 200** ✏️ 변경 (B-13: `month` → `from`/`to`) · 촬영 마커에 `checkpoint_id`, `day_offset` 추가 ✏️ 변경 (B-16)
 ```json
 {
   "from": "2026-12-01",
@@ -495,16 +496,16 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
 
 **설명**: 일정 수정. v0 에는 수정 수단이 없어서 지우고 다시 만들어야 했습니다. openapi.yaml 설명은 "보낸 필드만 바꿉니다 (부분 수정)" 입니다.
 
-**Request** (Path `schedule_id` + JSON) — 3-3 과 같은 필드
+**Request** (Path `schedule_id` + JSON) — 3-3 과 같은 필드, 모두 선택 (부분 수정)
 
 | 필드명 | 타입 | 필수 | 제약조건 | 설명 |
 |---|---|---|---|---|
-| title | String | Y* | 1~40자 | 일정 제목 |
-| event_date | String (date) | Y* | YYYY-MM-DD | 일정 날짜 |
-| importance | String | Y* | `HIGH` \| `NORMAL` | 중요도 |
+| title | String | N | 1~40자 | 일정 제목 |
+| event_date | String (date) | N | YYYY-MM-DD | 일정 날짜 |
+| importance | String | N | `HIGH` \| `NORMAL` | 중요도 |
 | memo | String \| null | N | 최대 150자 | 메모 |
 
-\* ⚠️ openapi.yaml 은 3-3 과 같은 스키마(`ScheduleInput`)를 그대로 써서 세 필드가 **필수**로 되어 있습니다. 설명(부분 수정)과 맞지 않으므로 둘 중 하나를 고쳐야 합니다.
+필수 필드는 없지만 **최소 1개 필드**는 보내야 합니다 (하나도 없으면 400). 스키마: `ScheduleUpdate` (`minProperties: 1`).
 
 **Response 200**: 3-3 Response 와 같은 모양 (수정된 일정).
 
@@ -518,7 +519,7 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
 **Method / URI**: `POST /chat/attachments` (multipart/form-data)
 
 **설명**: 견적서 사진 사전 업로드. 서버가 EXIF(위치정보 등)를 지우고 webp 로 바꿔 `chat-attachments/{user_id}/{id}.webp` 에 저장합니다. OCR 은 4-2 에서 `attachment_id` 를 받았을 때 수행합니다.
-요청 한도: 게스트 10회/시간, 회원 30회/시간 🆕 (B-10, review.md R-6).
+요청 한도: 게스트 10회/시간, 회원 30회/시간 🆕 (B-14, review.md R-6).
 
 **Request** (Multipart)
 
@@ -526,7 +527,7 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
 |---|---|---|---|---|
 | file | File | Y | JPG / PNG / WEBP, 10MB 이하 | 견적서 사진 |
 
-**Response 201** ✏️ 변경 (B-4, B-5) · `expires_at` 추가 ✏️ 변경 (미기재)
+**Response 201** ✏️ 변경 (B-4, B-5) · `expires_at` 추가 ✏️ 변경 (B-17)
 ```json
 {
   "attachment_id": "0b7e3a62-5d0c-4f1e-9a43-2c8d7b6e1f10",
@@ -534,7 +535,7 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
   "expires_at": "2026-12-15T22:10:00+09:00"
 }
 ```
-`expires_at` 의 의미는 openapi.yaml 에 설명이 없습니다 (서명 URL 만료 시각으로 보임).
+`expires_at` = `preview_url` 서명 URL 의 만료 시각 (발급 후 10분). 지나면 4-5 로 다시 받습니다.
 
 **오류**: 400, 401, 413, 415, 429
 
@@ -545,7 +546,7 @@ v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수
 - 이벤트 순서(한 턴): `session_init` → `agent_status`* → (`slot_elicitation` 으로 끝나거나) → `ui_quote_report`? → `message_delta`* → `done`. 실패 시 어디서든 `error` 후 종료.
 - 15초마다 `: keep-alive` 주석 줄을 보내 프록시가 연결을 끊지 않게 합니다.
 - 게스트는 장기 기억/일정이 없으므로 `memory_warnings`, `schedule_and_cooltime` 의 배열이 비어 있습니다.
-- 요청 한도: 게스트 20턴/일, 회원 100턴/일 (LLM 비용 보호).
+- 요청 한도: 게스트 20턴/일, 회원 100턴/일 (LLM 비용 보호). 🆕 (B-14)
 - **구현 초기(mock)**: LLM 없이 아래 예시 리포트를 이벤트 순서대로 흘려보냅니다. 세션/메시지/리포트 저장은 실제 DB 에 합니다 (A-6).
 
 **Request** (JSON)
@@ -570,12 +571,12 @@ data: {"text":"이 견적은 "}
 | event | data | 설명 |
 |---|---|---|
 | session_init | `{session_id, turn_index}` | 세션 시작. `turn_index` ≥ 1 |
-| agent_status | `{step, display_text}` | 진행 상황. `step`: `READING_ATTACHMENT` \| `MAPPING_PROCEDURES` \| `CRAWLING_CLINIC_ENV` \| `CHECKING_MEMORY` \| `CHECKING_SCHEDULE` \| `WRITING_REPORT` ✏️ 변경 (미기재: step 값 목록 확정) |
+| agent_status | `{step, display_text}` | 진행 상황. `step`: `READING_ATTACHMENT` \| `MAPPING_PROCEDURES` \| `CRAWLING_CLINIC_ENV` \| `CHECKING_MEMORY` \| `CHECKING_SCHEDULE` \| `WRITING_REPORT` ✏️ 변경 (B-18) |
 | slot_elicitation | `{slot, question, options:[{label, value}], allow_free_text}` | 정보 부족 시 역질문 Quick Reply 칩. `slot`: `CLINIC_NAME` \| `PROCEDURE_ITEMS` \| `QUOTED_PRICE` \| `PLANNED_DATE` \| `SHOT_OR_VOLUME`, `options` 최대 6개 ✏️ 변경 (B-11) |
 | ui_quote_report | 견적 리포트 (아래) | PC 03 우측 패널 / M04 인라인 카드 |
 | message_delta | `{text}` | 법적 가드레일(진단/처방 표현 차단)을 통과한 자연어 브리핑 토큰 조각 |
 | done | `{session_id, draft_report_id}` | `draft_report_id` 가 있으면 [이 견적으로 예후 다이어리 시작하기] 버튼 (게스트는 로그인 유도). 없으면 `null` |
-| error | `{code, message}` | 🆕 (B-11) 스트림 중 실패. `code` 는 공통 에러 코드 (예 `AI_UNAVAILABLE`) |
+| error | `{code, message}` | 🆕 (B-11) 스트림 중 실패. `code` 는 공통 에러 코드 (AI 공급자 실패는 `AI_UNAVAILABLE`, 그 밖은 `INTERNAL_ERROR`) |
 
 `agent_status` 예시:
 ```json
@@ -593,7 +594,7 @@ data: {"text":"이 견적은 "}
 ```
 
 `ui_quote_report` 예시 (4-6 응답과 같은 모양)
-✏️ 변경 (B-4: UUID, B-8: `matched_history_id`, B-11: `disclaimer`) · `report_id` 외에 `session_id`, `created_at` 추가, `depth: "4.5mm"` → `depth_mm: 4.5`, `downtime_conflicts[].schedule_id` 추가 ✏️ 변경 (미기재)
+✏️ 변경 (B-4: UUID, B-8: `matched_history_id`, B-11: `disclaimer`) · `report_id` 외에 `session_id`, `created_at` 추가, `depth: "4.5mm"` → `depth_mm: 4.5`, `downtime_conflicts[].schedule_id` 추가 ✏️ 변경 (B-18)
 ```json
 {
   "report_id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
@@ -651,9 +652,9 @@ data: {"text":"이 견적은 "}
 
 | 리포트 필드 | 값 |
 |---|---|
-| price_analysis.verdict | `CHEAP` \| `REASONABLE` \| `EXPENSIVE` \| `UNKNOWN` ✏️ 변경 (미기재: v0 예시는 `REASONABLE` 만, `UNKNOWN` 은 시세 데이터가 없을 때 - review.md Q-4) |
+| price_analysis.verdict | `CHEAP` \| `REASONABLE` \| `EXPENSIVE` \| `UNKNOWN` ✏️ 변경 (B-18: `UNKNOWN` 은 시세 데이터가 없을 때 - review.md Q-4) |
 | price_analysis 의 금액·비율 | 모르면 `null` |
-| downtime_conflicts[].risk_level | `SAFE` \| `CAUTION` \| `HIGH_RISK` ✏️ 변경 (미기재) |
+| downtime_conflicts[].risk_level | `SAFE` \| `CAUTION` \| `HIGH_RISK` ✏️ 변경 (B-18) |
 | clinic_env.clinic_name | 모르면 `null` |
 | disclaimer | 화면 하단 고정 문구 (의료법 가드레일, review.md R-2) 🆕 (B-11) |
 
@@ -662,7 +663,7 @@ data: {"text":"이 견적은 "}
 {"session_id": "16fd2706-8baf-433b-82eb-8c7fada847da", "draft_report_id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301"}
 ```
 
-**오류** (스트림 시작 전): 400, 401, 404, 429
+**오류** (스트림 시작 전): 400, 401, 404, 429, 503 `AI_UNAVAILABLE`
 
 #### 4-3 POST /clinics/env-extract (서버 내부용) 🤖 mock ✏️ 변경 (B-12, D-10)
 **Method / URI**: `POST /clinics/env-extract` · 인증: `X-Service-Secret` (Bearer 아님)
@@ -677,9 +678,9 @@ data: {"text":"이 견적은 "}
 |---|---|---|---|---|
 | clinic_name | String | Y | 1~60자 | 병원 이름 (예 "강남 A의원") |
 | region_hint | String | N | 최대 40자 | 지역 힌트 (예 "강남구") |
-| force_refresh | Boolean | N | 기본 false | 캐시를 무시하고 다시 수집 ✏️ 변경 (미기재) |
+| force_refresh | Boolean | N | 기본 false | 캐시를 무시하고 다시 수집 ✏️ 변경 (B-19) |
 
-**Response 200** ✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)
+**Response 200** ✏️ 변경 (B-19)
 ```json
 {
   "clinic_id": "5e2b7c10-9a3d-4f6b-8c21-0d4e6f8a9b01",
@@ -692,7 +693,7 @@ data: {"text":"이 견적은 "}
 ```
 `discarded_sentence_count` = 버린 문장 수, `expires_at` = 캐시 만료 (수집 후 7일).
 
-**오류**: 400, 403 `FORBIDDEN`, 502 `EXTERNAL_CRAWL_TIMEOUT`
+**오류**: 400, 403 `FORBIDDEN`, 502 `EXTERNAL_CRAWL_TIMEOUT`, 503 `AI_UNAVAILABLE`
 
 #### 4-4 GET /chat/sessions (GUEST 허용) 🆕 제안 (C)
 **Method / URI**: `GET /chat/sessions?limit=20&cursor=`
@@ -789,7 +790,7 @@ data: {"text":"이 견적은 "}
 | limit | Integer | N | 1~50, 기본 20 | 페이지 크기 ✏️ 변경 (D-15) |
 | cursor | String | N | | 이전 응답의 `next_cursor` ✏️ 변경 (D-15) |
 
-**Response 200** ✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)
+**Response 200** ✏️ 변경 (B-20)
 ```json
 {
   "counts": {"ALL": 3, "IN_RECOVERY": 1, "SETTLED": 2},
@@ -865,7 +866,7 @@ data: {"text":"이 견적은 "}
 
 **Request** (Path): `diary_id` (String uuid, Y)
 
-**Response 200** ✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)
+**Response 200** ✏️ 변경 (B-20)
 ```json
 {
   "diary_id": "1b4e28ba-2fa1-11d2-883f-0016d3cca427",
@@ -923,6 +924,8 @@ data: {"text":"이 견적은 "}
 **설명**: 고스트 카메라(07/M07) 촬영 또는 앨범 업로드. 프론트 MediaPipe 구도 일치율 + 백엔드 Vision 판독.
 - 얼굴 사진 별도 동의(`FACE_PHOTO`)가 없으면 `403 CONSENT_REQUIRED` 🆕 (C, B-10).
 - 같은 `day_offset` 으로 다시 올리면 새 촬영으로 저장되고 최신 것이 대표가 됩니다.
+- 이미 정산된(`SETTLED`) 다이어리에는 촬영을 추가할 수 없습니다 (`409 DIARY_ALREADY_SETTLED`). ✏️ 변경 (B-21)
+- 요청 한도: 회원 30회/시간 (저장 용량, Vision 비용 보호). 초과하면 `429 RATE_LIMITED`. 🆕 (B-14, review.md R-6)
 - **구현 초기(mock)**: 사진 저장은 실제로 하고, `vision_verdict` 는 고정 예시값(`model_version: mock-v0`) (A-6, D-4).
 
 **Request** (Path `diary_id` + Multipart)
@@ -938,7 +941,7 @@ data: {"text":"이 견적은 "}
 
 `alignment_meta` 예: `{"ghost_guide_on":true,"landmark_match_score":0.92,"yaw_diff_deg":1.8}`
 
-**Response 201** ✏️ 변경 (B-4, B-5) · `checkpoint_id`, `captured_at`, `photo_purged`, `vision_verdict.model_version` 추가 ✏️ 변경 (미기재)
+**Response 201** ✏️ 변경 (B-4, B-5) · `checkpoint_id`, `captured_at`, `photo_purged`, `vision_verdict.model_version` 추가 ✏️ 변경 (B-21)
 ```json
 {
   "checkup_id": "d0c1e2f3-0004-4a5b-9c6d-7e8f9a0b0004",
@@ -969,7 +972,7 @@ data: {"text":"이 견적은 "}
 | vision_verdict 의 수치·문장 | 판독 불가 시 `null`. `vision_verdict` 자체도 `null` 가능 |
 | care_precaution | 병원 안내문 기반 일반 관리 수칙. 진단/처방 표현 금지 (review.md R-2) |
 
-**오류**: 400, 401, 403, 404, 409, 413, 415, 422 `IMAGE_QUALITY_TOO_LOW`
+**오류**: 400, 401, 403, 404, 409 `DIARY_ALREADY_SETTLED`, 413, 415, 422 `IMAGE_QUALITY_TOO_LOW`, 429 `RATE_LIMITED`, 503 `AI_UNAVAILABLE`
 
 #### 5-5 POST /diaries/{diary_id}/settle
 **Method / URI**: `POST /diaries/{diary_id}/settle`
@@ -1178,7 +1181,7 @@ data: {"text":"이 견적은 "}
 |---|---|---|---|---|
 | confirm_text | String | Y | `"영구탈퇴"` 만 허용 | 확인 문구 |
 
-**Response 200** ✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)
+**Response 200** ✏️ 변경 (B-22)
 ```json
 {"deleted": true, "deleted_file_count": 8, "unlinked_providers": ["KAKAO"]}
 ```
@@ -1285,7 +1288,7 @@ data: {"text":"이 견적은 "}
 | target_offsets | Array&lt;Integer&gt; | N | 각 `1` \| `3` \| `7`, 중복 불가, 기본 `[1,3,7]` | 대상 경과일 |
 | dry_run | Boolean | N | 기본 false | true 면 발송하지 않고 대상만 계산 |
 
-**Response 200** ✏️ 변경 (미기재: v0 는 "대상 건수 + 메시지 로그" 설명만 있었고 v1 에서 모양 확정)
+**Response 200** ✏️ 변경 (B-23)
 ```json
 {
   "base_date": "2026-12-15",
@@ -1299,7 +1302,7 @@ data: {"text":"이 견적은 "}
 ```
 `status`: `SENT` \| `DRY_RUN` \| `SKIPPED_ALREADY_SENT` \| `SKIPPED_NO_CONSENT`
 
-**오류**: 400, 403 `FORBIDDEN`
+**오류**: 400, 403 `FORBIDDEN`, 503 `AI_UNAVAILABLE`
 
 #### 7-2 POST /aicc/inbound-webhook 🤖 mock ✏️ 변경 (B-12, D-9)
 **Method / URI**: `POST /aicc/inbound-webhook` (AICC 업체 → 우리 서버)
@@ -1346,34 +1349,8 @@ data: {"text":"이 견적은 "}
 
 | 응답 필드 | 값 |
 |---|---|
-| triage_status | `NORMAL` \| `WATCH` \| `CRITICAL_ESCALATION` ✏️ 변경 (미기재: v0 예시는 `CRITICAL_ESCALATION` 만) |
+| triage_status | `NORMAL` \| `WATCH` \| `CRITICAL_ESCALATION` ✏️ 변경 (B-24) |
 | escalation_ticket | 에스컬레이션이 없으면 `null` |
 | escalation_ticket.priority | `URGENT` \| `HIGH` \| `NORMAL` |
 
-**오류**: 400, 403 `FORBIDDEN`, 404
-
----
-
-## 부록: spec-changes.md 에 아직 없는 변경
-
-openapi.yaml 에는 반영돼 있지만 [spec-changes.md](spec-changes.md) 에 항목이 없는 것들입니다 (본문에 "✏️ 변경 (미기재)" 로 표시). 대부분 v0 가 말로만 설명한 응답을 모양으로 확정한 것이고, 동작을 바꾼 것은 ★ 표시입니다.
-
-| API | 내용 |
-|---|---|
-| 2-1 | ★ POST 응답이 장기 기억 전체(`histories` 포함)를 돌려줌. 이력에 `source: MANUAL \| DIARY`, `diary_status`, `catalog_name` |
-| 3-1 | `checkup_markers` 에 `checkpoint_id`, `day_offset` 추가. `to` 는 `from` 부터 최대 62일 |
-| 4-1 | 응답에 `expires_at` 추가 (의미 설명 없음) |
-| 4-2 | ★ 층별 시술 깊이 `depth: "4.5mm"`(문자열) → `depth_mm: 4.5`(숫자). 리포트에 `session_id`, `created_at`, `downtime_conflicts[].schedule_id` 추가. `agent_status.step`, `price_analysis.verdict`(`CHEAP`/`REASONABLE`/`EXPENSIVE`/`UNKNOWN`), `risk_level`(`SAFE`/`CAUTION`/`HIGH_RISK`) 값 목록 확정 |
-| 4-3 | 요청에 `force_refresh` 추가. 응답 모양 확정 (`clinic_id`, `discarded_sentence_count`, `from_cache`, `expires_at`) |
-| 5-1, 5-3 | 응답 모양 확정. 5-1 에 `limit`/`cursor` (decisions.md D-15) |
-| 5-4 | 응답에 `checkpoint_id`, `captured_at`, `photo_purged`, `vision_verdict.model_version` 추가. 409 응답 추가 (조건 설명 없음) |
-| 6-6 | 응답 모양 확정 (`deleted`, `deleted_file_count`, `unlinked_providers`) |
-| 7-1 | 응답 모양 확정 (`target_count`, `sent_count`, `logs[].status`). `AICC_CONTACT` 동의 조건 추가 |
-| 7-2 | `triage_status` 값 목록 확정 (`NORMAL`/`WATCH`/`CRITICAL_ESCALATION`) |
-
-openapi.yaml 안에서 확인이 필요한 점
-
-- 3-5 `PATCH /schedules/{schedule_id}`: 설명은 "부분 수정" 인데 스키마는 `title`, `event_date`, `importance` 가 필수입니다.
-- `INTERNAL_ERROR`, `AI_UNAVAILABLE`: 오류 코드는 있지만 어느 API 가 어떤 HTTP 상태로 돌려주는지 정의가 없습니다.
-- 5-4 경과 사진 업로드: review.md R-6 은 요청 한도(게스트 10회/시간, 회원 30회/시간)를 제안하지만 openapi.yaml 에는 `x-rate-limit` 과 429 응답이 없습니다.
-- openapi.yaml 첫 설명은 게스트 허용 API 를 "채팅, `/auth/me`" 라고 적었지만, 실제로는 동의 API(6-7, 6-8)도 `x-guest-allowed: true` 입니다 (decisions.md D-1 과는 일치).
+**오류**: 400, 403 `FORBIDDEN`, 404, 503 `AI_UNAVAILABLE`

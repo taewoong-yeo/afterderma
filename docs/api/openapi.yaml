@@ -19,7 +19,8 @@ info:
     로그인은 **Supabase Auth** 가 담당합니다. 이 API 는 토큰을 발급하지 않고, Supabase 가 발급한
     access token(JWT, ES256)을 JWKS 공개키로 검증만 합니다.
     - 게스트 = Supabase 익명 로그인(`signInAnonymously`). 토큰의 `is_anonymous` 가 `true` 입니다.
-      게스트는 `GUEST` 표시가 붙은 API(채팅, `/auth/me`)만 쓸 수 있고 나머지는 `403 GUEST_ACCESS_DENIED`.
+      게스트는 `GUEST` 표시(`x-guest-allowed: true`)가 붙은 API(`/auth/me`, 채팅 `/chat/*`, `/quote-reports/*`,
+      동의 `/users/me/consents`)만 쓸 수 있고 나머지는 `403 GUEST_ACCESS_DENIED`.
     - 회원 전환 = `linkIdentity`(카카오/구글) 또는 `updateUser({email})`. **user id 가 그대로라서**
       게스트 때 만든 채팅·견적이 자동으로 회원 데이터가 됩니다.
     - 이미 가입된 계정으로 로그인해서 user id 가 바뀌는 경우에만 `POST /auth/merge-guest` 를 부릅니다.
@@ -98,6 +99,7 @@ paths:
                     active_diary_banner: null
                     recent_quote_summary: null
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /auth/merge-guest:
     post:
@@ -148,6 +150,7 @@ paths:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   # ------------------------------------------------------------------ Memory
   /users/memories:
@@ -175,6 +178,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
     get:
       tags: [Memory]
       operationId: getMemories
@@ -192,6 +196,7 @@ paths:
               schema: { $ref: "#/components/schemas/MemoryProfile" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /users/memories/histories/{history_id}:
     delete:
@@ -210,6 +215,7 @@ paths:
         "403": { $ref: "#/components/responses/GuestDenied" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   # ------------------------------------------------------------------ Calendar
   /schedules:
@@ -239,6 +245,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
     post:
       tags: [Calendar]
       operationId: createSchedule
@@ -258,6 +265,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /schedules/conflict-check:
     get:
@@ -286,6 +294,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /schedules/{schedule_id}:
     patch:
@@ -293,15 +302,14 @@ paths:
       operationId: updateSchedule
       x-status: proposed
       summary: 일정 수정 (명세에 없어서 제안)
+      description: 보낸 필드만 바꿉니다 (부분 수정). 필드를 하나도 보내지 않으면 400.
       parameters:
         - $ref: "#/components/parameters/ScheduleId"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/ScheduleInput"
-              description: 보낸 필드만 바꿉니다 (부분 수정).
+            schema: { $ref: "#/components/schemas/ScheduleUpdate" }
       responses:
         "200":
           description: 수정됨
@@ -312,6 +320,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
     delete:
       tags: [Calendar]
       operationId: deleteSchedule
@@ -324,6 +333,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   # ------------------------------------------------------------------ Chat
   /chat/attachments:
@@ -363,12 +373,13 @@ paths:
                 properties:
                   attachment_id: { type: string, format: uuid }
                   preview_url: { $ref: "#/components/schemas/SignedUrl" }
-                  expires_at: { type: string, format: date-time }
+                  expires_at: { type: string, format: date-time, description: "`preview_url` 서명 URL 의 만료 시각 (발급 후 10분)" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /chat/stream:
     post:
@@ -419,6 +430,8 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
 
   /chat/sessions:
     get:
@@ -444,6 +457,7 @@ paths:
                     items: { $ref: "#/components/schemas/ChatSessionSummary" }
                   next_cursor: { type: [string, "null"] }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /chat/sessions/{session_id}/messages:
     get:
@@ -472,6 +486,7 @@ paths:
                     items: { $ref: "#/components/schemas/ChatMessage" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /quote-reports/{report_id}:
     get:
@@ -493,6 +508,7 @@ paths:
               schema: { $ref: "#/components/schemas/QuoteReport" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /clinics/env-extract:
     post:
@@ -529,6 +545,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "502": { $ref: "#/components/responses/CrawlTimeout" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
 
   # ------------------------------------------------------------------ Diary
   /diaries:
@@ -551,6 +569,7 @@ paths:
               schema: { $ref: "#/components/schemas/DiaryList" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
     post:
       tags: [Diary]
       operationId: createDiary
@@ -579,6 +598,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /diaries/{diary_id}:
     get:
@@ -597,6 +617,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /diaries/{diary_id}/checkups:
     post:
@@ -604,10 +625,12 @@ paths:
       operationId: createCheckup
       x-spec-id: "5-4"
       x-ai-stub: true
+      x-rate-limit: "회원 30회/시간 (저장 용량, Vision 비용 보호)"
       summary: 경과 사진 업로드 + Vision 판독
       description: |
         고스트 카메라 촬영 또는 앨범 업로드. 얼굴 사진 **별도 동의(FACE_PHOTO)** 가 없으면 403 `CONSENT_REQUIRED`.
         같은 day_offset 으로 다시 올리면 새 촬영으로 저장되고 최신 것이 대표가 됩니다.
+        이미 정산된(`SETTLED`) 다이어리에는 촬영을 추가할 수 없습니다 (409 `DIARY_ALREADY_SETTLED`).
         **구현 초기(mock)**: 사진 저장은 실제로 하고, `vision_verdict` 는 고정 예시값(`model_version: mock-v0`).
       parameters:
         - $ref: "#/components/parameters/DiaryId"
@@ -646,6 +669,9 @@ paths:
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/ImageQualityTooLow" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
 
   /diaries/{diary_id}/settle:
     post:
@@ -674,6 +700,7 @@ paths:
         "403": { $ref: "#/components/responses/GuestDenied" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   # ------------------------------------------------------------------ MyPage
   /users/me/settings:
@@ -690,6 +717,7 @@ paths:
               schema: { $ref: "#/components/schemas/MySettings" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /users/me/profile:
     patch:
@@ -730,6 +758,7 @@ paths:
         "403": { $ref: "#/components/responses/GuestDenied" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /users/me/preferences:
     patch:
@@ -757,6 +786,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /users/me/consents:
     get:
@@ -778,6 +808,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Consent" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
     post:
       tags: [MyPage]
       operationId: recordConsent
@@ -805,6 +836,7 @@ paths:
               schema: { $ref: "#/components/schemas/Consent" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /users/me/export:
     get:
@@ -830,6 +862,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
         "501": { $ref: "#/components/responses/NotImplemented" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /users/me/photos:
     delete:
@@ -861,6 +894,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /users/me:
     delete:
@@ -898,6 +932,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /notifications:
     get:
@@ -924,6 +959,7 @@ paths:
                   next_cursor: { type: [string, "null"] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /notifications/read:
     post:
@@ -948,6 +984,7 @@ paths:
         "204": { description: 처리됨 }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/GuestDenied" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   # ------------------------------------------------------------------ AICC
   /aicc/outbound-trigger:
@@ -1003,6 +1040,8 @@ paths:
                         message: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
 
   /aicc/inbound-webhook:
     post:
@@ -1049,6 +1088,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
 
 components:
   securitySchemes:
@@ -1173,6 +1214,20 @@ components:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
     NotImplemented:
       description: 아직 구현 전 (`NOT_IMPLEMENTED`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    InternalError:
+      description: 예상하지 못한 서버 오류 (`INTERNAL_ERROR`). `request_id` 로 서버 로그를 찾습니다.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    AiUnavailable:
+      description: |
+        AI(LLM/Vision/AICC) 공급자 오류 또는 시간 초과 (`AI_UNAVAILABLE`). 잠시 후 다시 시도합니다.
+        채팅 스트림(4-2)은 스트림이 시작된 뒤에는 HTTP 상태를 바꿀 수 없으므로 `error` 이벤트로 같은 코드를 보냅니다.
+      headers:
+        Retry-After: { schema: { type: integer }, description: 다시 시도까지 권장 대기 초 }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
@@ -1384,6 +1439,16 @@ components:
         event_date: { type: string, format: date }
         importance: { $ref: "#/components/schemas/Importance" }
         memo: { type: [string, "null"], maxLength: 150 }
+    ScheduleUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 부분 수정. 필수 필드는 없지만 최소 1개는 보내야 합니다.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 40, example: 친구 결혼식 참석 }
+        event_date: { type: string, format: date }
+        importance: { $ref: "#/components/schemas/Importance" }
+        memo: { type: [string, "null"], maxLength: 150 }
     Schedule:
       type: object
       required: [schedule_id, title, event_date, importance, memo, is_conflict_with_active_recovery]
@@ -1533,7 +1598,9 @@ components:
               type: object
               required: [code, message]
               properties:
-                code: { $ref: "#/components/schemas/ErrorCode" }
+                code:
+                  $ref: "#/components/schemas/ErrorCode"
+                  description: 스트림 중 AI 공급자 실패는 `AI_UNAVAILABLE`, 그 밖의 서버 오류는 `INTERNAL_ERROR`
                 message: { type: string }
     LayerItem:
       type: object
