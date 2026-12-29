@@ -105,3 +105,13 @@ def test_storage_sign_returns_absolute_urls_and_skips_errors():
     )
     assert urls == {"u/a.webp": f"{BASE}/storage/v1/object/sign/face-photos/u/a.webp?token=t"}
     assert seen[0].url.path == "/storage/v1/object/sign/face-photos"
+
+
+def test_missing_publishable_key_is_clear_error():
+    import pytest
+
+    from app.supa import MissingKeyError
+
+    _, http = recorder(httpx.Response(200, json=[]))
+    with pytest.raises(MissingKeyError, match="SUPABASE_PUBLISHABLE_KEY"):
+        PostgrestDb(http, BASE, "", "user.jwt").select("diaries")

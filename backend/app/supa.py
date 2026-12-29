@@ -102,7 +102,13 @@ def _jsonable(obj: Any) -> Any:
     return obj
 
 
+class MissingKeyError(DbError):
+    """Supabase 키 환경 변수가 비어 있음. 오류 처리기가 알아보기 쉬운 문구로 바꿔 준다."""
+
+
 def _auth_headers(apikey: str, bearer: str) -> dict[str, str]:
+    if not apikey:
+        raise MissingKeyError(500, "SUPABASE_PUBLISHABLE_KEY 가 설정되지 않았습니다.", "config")
     # 새 형식 키(sb_secret_..., sb_publishable_...)는 JWT 가 아니다. 이 키만 apikey 헤더로 보내면
     # Supabase 게이트웨이가 알맞은 역할의 JWT 로 바꿔 준다. 사용자 토큰이나 레거시 키(eyJ...)는 그대로 보낸다.
     if bearer.startswith("sb_"):

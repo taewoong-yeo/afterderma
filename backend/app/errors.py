@@ -173,6 +173,14 @@ def install(app: FastAPI) -> None:
             message = DEFAULT_MESSAGES["RESOURCE_NOT_FOUND"]
         return error_response(exc.status_code, code, message, None, dict(exc.headers or {}))
 
+    from app.supa import MissingKeyError
+
+    @app.exception_handler(MissingKeyError)
+    async def missing_key_handler(_request: Request, exc: MissingKeyError):
+        # 배포 환경 변수 누락은 사용자 잘못이 아니지만, 원인을 바로 알 수 있게 문구를 그대로 보여 준다.
+        log.error("config missing: %s", exc.message)
+        return error_response(500, "INTERNAL_ERROR", f"서버 설정이 끝나지 않았어요: {exc.message}")
+
     @app.exception_handler(Exception)
     async def unhandled_handler(_request: Request, exc: Exception):
         log.exception("unhandled error request_id=%s", current_request_id(), exc_info=exc)
