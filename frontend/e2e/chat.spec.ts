@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { faceSvg, mockApi, settle, shot, signInAs } from './helpers'
+import { faceSvg, mockApi, noHorizontalOverflow, settle, shot, signInAs } from './helpers'
 
 // 견적 검증 채팅: 역질문 칩 → 리포트 카드 → "이 견적으로 예후 다이어리 시작하기" → 다이어리
 // 백엔드는 가로채서(mock) SSE 본문을 돌려준다. 실제 스트림 동작은 backend/tests/test_chat.py 가 검증한다.
@@ -94,6 +94,7 @@ test('채팅 → 역질문 칩 → 리포트 → 예후 다이어리 시작 (회
   await expect(card).toBeVisible()
   await expect(page.getByText('견적가 180만원으로 기록만 했어요.', { exact: false })).toBeVisible()
   await expect(card).not.toContainText('평균 대비')
+  expect(await noHorizontalOverflow(page)).toBe(true)
   expect(sent[1]).toMatchObject({ session_id: SID, message: '이번 주 토요일', quick_reply_value: '2027-01-02' })
   await card.scrollIntoViewIfNeeded()
   await settle(page)
@@ -113,6 +114,7 @@ test('게스트도 견적서 사진을 올려 상담하고, 다이어리 시작�
   await expect(page.getByText(/게스트 모드/)).toBeVisible()
   await page.getByLabel('견적서 사진 고르기').setInputFiles({ name: 'quote.png', mimeType: 'image/png', buffer: Buffer.from(faceSvg('견적서')) })
   await expect(page.getByRole('img', { name: '올릴 견적서' })).toBeVisible()
+  expect(await noHorizontalOverflow(page)).toBe(true)
   await page.getByRole('button', { name: /입력/ }).click()
   await page.getByRole('button', { name: '다음 주 토요일' }).click()
   expect(sent[0]).toMatchObject({ message: '견적서 사진을 올렸어요', attachment_id: '7fa459ea-ee8a-3ca4-894e-db77e160355e' })
