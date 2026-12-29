@@ -176,7 +176,9 @@ test('D+28 정산 → ROI 결과', async ({ page }, info) => {
   const { posted, state } = await setup(page)
   state.d28 = true
   await page.goto(`/diary/${ID}`)
-  await page.getByRole('radio', { name: '5점' }).check({ force: true })
+  // 숨긴 radio 대신 화면에 보이는 별(label)을 누른다
+  await page.getByRole('radio', { name: '5점' }).locator('..').click()
+  await expect(page.getByRole('radio', { name: '5점' })).toBeChecked()
   await page.getByLabel('기대 유지 기간 (개월)').fill('9')
   await page.getByLabel('실제 다운타임 (일)').fill('3')
   await page.getByRole('button', { name: '#볼패임없음' }).click()
