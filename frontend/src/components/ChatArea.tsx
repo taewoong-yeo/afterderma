@@ -14,8 +14,8 @@ const today = new Intl.DateTimeFormat('ko-KR', {
 
 // 상담(채팅) 기능은 다음 단계. 지금은 입력을 메모리(React state)에만 남기는 자리표시.
 // 새로고침하거나 페이지를 떠나면 사라진다 = 게스트 모드의 휘발성 기록.
-export function ChatArea() {
-  const { status, isGuest, me, meError } = useAuth()
+export function ChatArea(_props: { onLoginRequest?: (reason?: string) => void }) {
+  const { status, isGuest, me, meError, guestError } = useAuth()
   const [lines, setLines] = useState<Line[]>([])
   const [draft, setDraft] = useState('')
 
@@ -45,9 +45,10 @@ export function ChatArea() {
           </ol>
         )}
         <p className="mode-note">
-          {status === 'signedIn' && me && '로그인되었어요. 서버(/me) 확인 완료.'}
+          {status === 'signedIn' && !isGuest && me && '로그인되었어요. 서버 확인 완료.'}
           {status === 'signedIn' && meError}
-          {isGuest && '게스트 모드: 대화는 이 페이지를 떠나면 지워져요.'}
+          {isGuest && '게스트 모드: 로그인하면 지금 기록이 내 계정으로 이어져요.'}
+          {status === 'signedOut' && guestError}
         </p>
       </section>
 

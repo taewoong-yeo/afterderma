@@ -6,7 +6,7 @@ AfterDerma - 피부 시술 이력 기억과 경과 사진 트래킹 AI 상담 �
 afterderma/
 ├── frontend/   React + Vite + TypeScript (Vercel 배포용)
 ├── backend/    FastAPI (Supabase 토큰 검증)
-├── supabase/   DB 설계 (마이그레이션 SQL, 로컬 검증용 테스트) - 아직 호스팅 프로젝트에 적용 안 함
+├── supabase/   DB 마이그레이션 SQL + 로컬 검증 테스트 (init 은 호스팅 프로젝트에 적용됨. 변경은 새 마이그레이션 파일로)
 └── docs/       문서 (로그인 흐름 설명: docs/auth-flow.md)
 ```
 
@@ -14,6 +14,7 @@ afterderma/
 
 | 문서 | 내용 |
 | --- | --- |
+| [docs/mvp.md](docs/mvp.md) | **MVP 구현 안내** (다이어리 + 견적 채팅): 구조와 이유, 오너가 할 일(환경 변수, 대시보드 스위치) |
 | [docs/api/review.md](docs/api/review.md) | 명세 리뷰: 문제점, 위험(개인정보·의료법·크롤링), 오너 질문 목록 |
 | [docs/api/spec-changes.md](docs/api/spec-changes.md) | 명세 v0 에서 무엇을 왜 바꿨는지 (전/후 표) |
 | [docs/api/decisions.md](docs/api/decisions.md) | 결정됨 / 결정 대기 목록 |
@@ -63,7 +64,7 @@ npm run screenshots   # Playwright 로 화면 테스트 + docs/screenshots 에 �
 
 # 백엔드
 cd backend
-uv run pytest         # /me 테스트 (정상 토큰, 토큰 없음, 잘못된 토큰)
+uv run pytest         # API 테스트 (인증, 게스트 차단, 소유권, 동의, 429, 정산 계산). 가짜 Supabase(tests/fakes.py) 사용
 uv run ruff check .   # 코드 검사
 ```
 

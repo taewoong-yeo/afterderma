@@ -8,7 +8,7 @@ type Step = { kind: 'choose' } | { kind: 'email-sent'; email: string }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export function LoginModal({ onClose }: { onClose: () => void }) {
+export function LoginModal({ onClose, reason }: { onClose: () => void; reason?: string }) {
   const auth = useAuth()
   const titleId = useId()
   const [step, setStep] = useState<Step>({ kind: 'choose' })
@@ -74,14 +74,16 @@ export function LoginModal({ onClose }: { onClose: () => void }) {
     <div className="backdrop">
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <span className="sheet-handle" aria-hidden="true" />
-        <button type="button" className="icon-btn close" onClick={onClose} aria-label="닫고 게스트로 둘러보기">
+        <button type="button" className="icon-btn close" onClick={onClose} aria-label={auth.status === 'signedOut' ? '닫고 게스트로 둘러보기' : '닫기'}>
           <Icon icon={x} width={22} />
         </button>
 
         {step.kind === 'choose' ? (
           <>
             <h2 id={titleId} className="sheet-title">로그인 또는 회원가입</h2>
-            <p className="sheet-sub">더 스마트한 응답, 파일 및 이미지 업로드 등을 이용할 수 있습니다.</p>
+            <p className="sheet-sub">
+              {reason ?? '상담 기록을 이어 보고, 예후 다이어리로 시술 후 경과를 남길 수 있어요.'}
+            </p>
             <div className="options">
               <button type="button" className="option google" onClick={() => oauth('google')} disabled={busy}>
                 <GoogleG /> <span>Google 계정으로 계속하기</span>

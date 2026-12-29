@@ -5,8 +5,11 @@ description = "AfterDerma API (FastAPI)"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.168.3",
+    "httpx>=0.29.0",
+    "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
+    "python-multipart>=0.0.37",
     "uvicorn[standard]>=0.58.0",
 ]
 
@@ -27,6 +30,8 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+# 줄 길이는 formatter(ruff format)가 코드에 맞춰 정리한다. 한국어 주석/문구는 일부러 줄이지 않는다.
+ignore = ["E501"]
 
 [dependency-groups]
 dev = [

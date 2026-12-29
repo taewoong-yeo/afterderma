@@ -82,10 +82,10 @@
 
 ## 2단계: 로그인 후 - 백엔드에 "나 누구야?" 물어보기
 
-로그인이 끝나면 프론트엔드는 바로 백엔드의 `/me` 를 부릅니다 (`frontend/src/lib/api.ts`).
+로그인이 끝나면 프론트엔드는 바로 백엔드의 `/api/v1/auth/me` 를 부릅니다 (`frontend/src/lib/api.ts`).
 
 ```
-GET http://localhost:8000/me
+GET http://localhost:8000/api/v1/auth/me
 Authorization: Bearer <access token>
 ```
 
@@ -102,7 +102,7 @@ Authorization: Bearer <access token>
 
 이 방식의 장점: 요청마다 Supabase 에 물어볼 필요 없이 **우리 서버 혼자서** 빠르게 확인할 수 있습니다.
 
-프론트는 `/me` 응답을 받으면 화면 아래에 "서버(/me) 확인 완료" 라고 보여 줍니다. 백엔드가 꺼져 있거나 CORS 설정이 틀리면 "확인에 실패했어요" 가 나옵니다.
+프론트는 `/me` 응답을 받으면 화면 아래에 "로그인되었어요. 서버 확인 완료." 라고 보여 줍니다. 백엔드가 꺼져 있거나 CORS 설정이 틀리면 "확인에 실패했어요" 가 나옵니다.
 
 ### CORS 는 뭔가요?
 
@@ -138,4 +138,4 @@ Authorization: Bearer <access token>
 | 메일이 안 옴 | 기본 발송기는 조직 팀원 이메일에만, 시간당 약 2통 | 팀원 이메일로 테스트하거나 자체 SMTP 연결 |
 | Google 화면에서 `redirect_uri_mismatch` | Google Console 의 redirect URI 가 틀림 | `https://<ref>.supabase.co/auth/v1/callback` 정확히 입력 |
 | 로그인 후 엉뚱한 주소로 감 | Redirect URLs 에 앱 주소가 없음 | URL Configuration 에 추가 |
-| "서버(/me) 확인에 실패했어요" | 백엔드 꺼짐, CORS, `SUPABASE_URL` 불일치 | 백엔드 실행/로그 확인 |
+| "서버 확인(/auth/me)에 실패했어요" | 백엔드 꺼짐, CORS, `SUPABASE_URL` 불일치 | 백엔드 실행/로그 확인 |

@@ -9,7 +9,7 @@
 
 | Vercel 프로젝트 | Root Directory | 하는 일 | 주소 예시 |
 | --- | --- | --- | --- |
-| `afterderma-api` | `backend` | FastAPI (`/health`, `/me`) | `https://afterderma-api.vercel.app` |
+| `afterderma-api` | `backend` | FastAPI (`/health`, `/api/v1/...`) | `https://afterderma-api.vercel.app` |
 | `afterderma` | `frontend` | React 화면 (로그인 모달) | `https://afterderma.vercel.app` |
 
 순서가 중요합니다. 서로의 주소가 필요하기 때문입니다.
@@ -55,7 +55,15 @@
    | Key | Value | 비밀인가요? |
    | --- | --- | --- |
    | `SUPABASE_URL` | `https://<프로젝트-ref>.supabase.co` | 아니요 (공개 값) |
+   | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` (프론트와 같은 공개 키) | 아니요 (공개 키) |
+   | `SUPABASE_SECRET_KEY` | `sb_secret_...` (Supabase > Project Settings > API Keys > **Secret keys**. 없으면 Legacy 탭의 `service_role`) | 🔒 **예 (비밀)** |
    | `CORS_ORIGINS` | `http://localhost:5173` (지금은 임시. 5단계에서 프론트 주소로 바꿉니다) | 아니요 |
+
+   - `SUPABASE_PUBLISHABLE_KEY`: 백엔드가 **사용자 토큰으로** DB 를 부를 때(RLS 적용) 함께 보내는 공개 키입니다.
+   - `SUPABASE_SECRET_KEY`: RLS 를 건너뛰는 열쇠라서 **사진 업로드(Storage)와 Vision 판독 저장**처럼 "서버만 쓰는" 곳에만 씁니다.
+     Vercel 에 넣을 때 **Sensitive** 를 켜 두세요(값을 다시 볼 수 없게). 이 값은 깃에 절대 올리지 않습니다.
+     없으면 사진 업로드가 "서버 저장소 설정(SUPABASE_SECRET_KEY)이 아직 없어요" 오류로 막히고, 나머지 기능은 동작합니다.
+   - 예전 이름 `SUPABASE_SERVICE_ROLE_KEY` 로 넣어도 같은 값으로 읽습니다.
 
    - `SUPABASE_JWT_SECRET` 은 **넣지 않습니다.** Supabase 가 예전 방식(HS256)만 쓰는 프로젝트일 때만 필요하고, 그 값은 **비밀**입니다.
      (확인: Supabase > Project Settings > JWT Keys 에서 현재 키가 ECC/RSA 같은 비대칭 키면 필요 없음)
@@ -85,7 +93,7 @@
 
    - `VITE_` 로 시작하는 값은 **빌드할 때 화면 코드 안에 그대로 들어가서** 누구나 볼 수 있습니다. 그래서 여기에는 공개 값만 넣습니다.
    - `VITE_API_URL` 끝에 `/` 는 붙이지 않아도 됩니다 (붙어 있어도 코드가 떼어 냅니다).
-   - `VITE_API_URL` 을 빠뜨리면 로그인 후 "서버(/me) 확인에 실패했어요." 가 보입니다. 배포 환경에서는 localhost 로 대신 연결하지 않습니다.
+   - `VITE_API_URL` 을 빠뜨리면 로그인 후 "서버 확인(/auth/me)에 실패했어요." 가 보입니다. 배포 환경에서는 localhost 로 대신 연결하지 않습니다.
 4. **Deploy** 를 누릅니다.
 5. 프로젝트 화면의 **Domains** 주소를 복사합니다. 예: `https://afterderma.vercel.app` ← 이것이 **프론트 주소**입니다.
 
@@ -131,16 +139,16 @@ Supabase > **Authentication** > **URL Configuration**
 1. `https://afterderma.vercel.app` 을 엽니다. 로그인 모달이 보이면 화면 배포 성공.
 2. `https://afterderma.vercel.app/아무-경로` 를 열어도 404 가 아니라 같은 앱이 떠야 합니다 (`frontend/vercel.json` 의 SPA 설정).
 3. **둘러보기(게스트)** 는 로그인 없이 바로 됩니다.
-4. **Google / 카카오 / 이메일 링크** 로 로그인 → 다시 `afterderma.vercel.app` 으로 돌아와 헤더에 이메일(또는 닉네임)이 보이면 Supabase 와 백엔드(`/me`)까지 모두 정상입니다.
+4. **Google / 카카오 / 이메일 링크** 로 로그인 → 다시 `afterderma.vercel.app` 으로 돌아와 헤더에 이메일(또는 닉네임)이 보이면 Supabase 와 백엔드(`/api/v1/auth/me`)까지 모두 정상입니다.
 
 문제가 생기면
 
 | 증상 | 원인 / 해결 |
 | --- | --- |
 | 로그인 후 `localhost:5173` 으로 돌아감 | Supabase Site URL 이 아직 localhost 이고, Redirect URLs 에 Vercel 주소가 없음 → 5단계 |
-| 로그인은 되는데 "서버(/me) 확인에 실패했어요." | ① 프론트 `VITE_API_URL` 이 비었거나 틀림 → 고치고 프론트 Redeploy ② 백엔드 `CORS_ORIGINS` 에 프론트 주소가 없음 → 4단계 후 백엔드 Redeploy. 브라우저 F12 > Console 에 `CORS` 글자가 보이면 ② 입니다 |
+| 로그인은 되는데 "서버 확인(/auth/me)에 실패했어요." | ① 프론트 `VITE_API_URL` 이 비었거나 틀림 → 고치고 프론트 Redeploy ② 백엔드 `CORS_ORIGINS` 에 프론트 주소가 없음 → 4단계 후 백엔드 Redeploy. 브라우저 F12 > Console 에 `CORS` 글자가 보이면 ② 입니다 |
 | `/health` 가 500 오류 | 백엔드 프로젝트 > **Logs** 탭에서 오류를 확인. Root Directory 가 `backend` 인지 확인 |
-| 백엔드 `/me` 가 "SUPABASE_URL 이 설정되지 않았습니다" | 백엔드 환경 변수 `SUPABASE_URL` 추가 후 Redeploy |
+| 백엔드 `/api/v1/auth/me` 가 "SUPABASE_URL 이 설정되지 않았습니다" | 백엔드 환경 변수 `SUPABASE_URL` 추가 후 Redeploy |
 | "아직 준비 중이에요" | 해당 로그인 방식이 Supabase 에서 꺼져 있음 (README 3장 참고) |
 
 ## 7. 미리보기(Preview) 배포와 로그인
