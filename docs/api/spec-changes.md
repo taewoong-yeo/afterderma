@@ -3,7 +3,7 @@
 원래 명세: [spec-v0-original.md](spec-v0-original.md) · 새 설계: [openapi.yaml](openapi.yaml) · 결정 이유: [decisions.md](decisions.md)
 
 변경마다 **원래 명세 / 수정 후 / 왜 바꿔야 했나** 를 적었습니다. 앞쪽 A 는 오너가 확인한 네 가지 결정에서 나온 변경,
-뒤쪽 B 는 명세 안의 불일치를 고친 것, C 는 빠져 있어서 새로 제안한 API 입니다.
+뒤쪽 B 는 명세 안의 불일치를 고치거나 말로만 있던 응답 모양을 확정한 것, C 는 빠져 있어서 새로 제안한 API 입니다.
 
 ---
 
@@ -122,7 +122,7 @@
 | | 내용 |
 | --- | --- |
 | 원래 명세 | 6개 (`INVALID_PARAMETER`, `TOKEN_EXPIRED`, `GUEST_ACCESS_DENIED`, `RESOURCE_NOT_FOUND`, `IMAGE_QUALITY_TOO_LOW`, `EXTERNAL_CRAWL_TIMEOUT`) |
-| 수정 후 | 18개. 추가: `UNAUTHORIZED`(토큰 없음), `CONSENT_REQUIRED`, `FORBIDDEN`(웹훅 서명 오류), `DIARY_ALREADY_SETTLED`, `HISTORY_MANAGED_BY_DIARY`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `RATE_LIMITED`, `GUEST_TOKEN_INVALID`, `NOT_IMPLEMENTED`, `AI_UNAVAILABLE`, `INTERNAL_ERROR`. 오류 본문에 `request_id` 추가 |
+| 수정 후 | 18개. 추가: `UNAUTHORIZED`(토큰 없음), `CONSENT_REQUIRED`, `FORBIDDEN`(웹훅 서명 오류), `DIARY_ALREADY_SETTLED`, `HISTORY_MANAGED_BY_DIARY`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `RATE_LIMITED`, `GUEST_TOKEN_INVALID`, `NOT_IMPLEMENTED`, `AI_UNAVAILABLE`, `INTERNAL_ERROR`. 오류 본문에 `request_id` 추가. HTTP 상태: `INTERNAL_ERROR` = **500**(모든 API), `AI_UNAVAILABLE` = **503**(AI 를 쓰는 4-2, 4-3, 5-4, 7-1, 7-2. 4-2 는 스트림 시작 후에는 SSE `error` 이벤트) |
 | 왜 바꿔야 했나 | 10MB 초과 파일, 요청 폭주, 이미 정산된 다이어리 재정산 같은 흔한 상황에 쓸 코드가 없었습니다. `request_id` 는 사용자 문의가 오면 서버 로그를 찾는 데 씁니다. |
 
 ### B-11. SSE 이벤트 보강
@@ -150,6 +150,83 @@
 | 5-2 응답 "필수 촬영 체크포인트" | `checkpoints: [{checkpoint_id, day_offset, due_date, label, completed}]` | 모양이 정해져 있지 않았음 |
 | 5-5 응답 설명만 있음 | `monthly_cost`, `cost_per_shot`, `efficiency_summary`, `memory_synced`, `history_id`, `personal_recovery_factor` | 모양이 정해져 있지 않았음 |
 | 7-2 body `{diary_id, patient_message}` | `external_message_id`, `received_at` 추가 | 같은 답장이 두 번 와도 티켓이 두 번 생기지 않게 |
+
+### B-14. 요청 한도(429) 명시
+| | 내용 |
+| --- | --- |
+| 원래 명세 | 요청 한도 없음 |
+| 수정 후 | `x-rate-limit` + `429 RATE_LIMITED`(`Retry-After` 헤더): 4-1 첨부 게스트 10회/시간·회원 30회/시간, 4-2 채팅 게스트 20턴/일·회원 100턴/일, **5-4 경과 사진 회원 30회/시간** |
+| 왜 바꿔야 했나 | 채팅은 LLM 비용, 사진 업로드는 저장 용량과 Vision 비용이 요청 수에 비례합니다 (review.md R-6). 5-4 는 회원 전용이라 게스트 한도는 없습니다. |
+
+### B-15. 2-1 POST 응답 = 장기 기억 전체
+| | 내용 |
+| --- | --- |
+| 원래 명세 | `saved_count`, `updated_recovery_factor`, `caution_principles`, `active_cooltimes` 만 |
+| 수정 후 | 2-2 와 같은 모양(`personal_recovery_factor`, `caution_principles`, `active_cooltimes`, `histories`) + `saved_count`. 이력에 `source: MANUAL \| DIARY`, `diary_status`, `catalog_name`(표준 이름 매핑 결과, 실패 시 null) |
+| 왜 바꿔야 했나 | 저장 직후 화면이 2-2 를 다시 부르지 않아도 되고, 두 API 의 응답을 한 모양으로 처리할 수 있습니다. `source` 는 2-3 에서 지울 수 있는 이력(MANUAL)과 다이어리가 관리하는 이력(DIARY)을 나누는 데 씁니다 (review.md Q-9). |
+
+### B-16. 3-1 촬영 마커와 조회 범위
+| | 내용 |
+| --- | --- |
+| 원래 명세 | `checkup_markers: [{diary_id, date, label, completed}]`, 조회 범위 제한 없음 |
+| 수정 후 | `checkpoint_id`, `day_offset` 추가. `to` 는 포함(inclusive), `from` 부터 최대 62일 |
+| 왜 바꿔야 했나 | 마커를 누르면 해당 촬영(5-4)으로 바로 가야 하는데 날짜만으로는 어느 체크포인트인지 알 수 없습니다. 범위 제한이 없으면 한 번에 몇 년치를 계산하게 됩니다 (월간 그리드 + 앞뒤 주 = 최대 62일). |
+
+### B-17. 4-1 첨부 응답에 `expires_at`
+| | 내용 |
+| --- | --- |
+| 원래 명세 | `{attachment_id, preview_url}` |
+| 수정 후 | `expires_at` 추가: `preview_url` 서명 URL 의 만료 시각 (발급 후 10분) |
+| 왜 바꿔야 했나 | 서명 URL 은 10분 뒤 깨집니다(B-5). 프론트가 만료 전에 미리보기를 다시 받을지 판단할 수 있어야 합니다. |
+
+### B-18. 4-2 견적 리포트 필드 정리
+| | 내용 |
+| --- | --- |
+| 원래 명세 | 층별 시술 `depth: "4.5mm"`(문자열). 리포트에 id 외 메타 정보 없음. `step`, `verdict`, `risk_level` 은 예시값 하나씩만 |
+| 수정 후 | `depth_mm: 4.5`(숫자). 리포트에 `session_id`, `created_at`, `downtime_conflicts[].schedule_id` 추가. 값 목록 확정: `agent_status.step` = `READING_ATTACHMENT \| MAPPING_PROCEDURES \| CRAWLING_CLINIC_ENV \| CHECKING_MEMORY \| CHECKING_SCHEDULE \| WRITING_REPORT`, `price_analysis.verdict` = `CHEAP \| REASONABLE \| EXPENSIVE \| UNKNOWN`, `risk_level` = `SAFE \| CAUTION \| HIGH_RISK`. 시세를 모르면 금액·비율은 null |
+| 왜 바꿔야 했나 | 단위가 붙은 문자열은 프론트가 깊이 막대를 그리려면 다시 파싱해야 합니다. 리포트를 4-6 으로 다시 볼 때 어느 대화에서 언제 만들었는지 필요하고, 충돌 일정을 눌러 캘린더로 가려면 `schedule_id` 가 필요합니다. `UNKNOWN` 은 지역 시세 데이터가 없을 때 쓰는 값입니다 (review.md Q-4). |
+
+### B-19. 4-3 병원 태그 추출 요청/응답 모양
+| | 내용 |
+| --- | --- |
+| 원래 명세 | body `{clinic_name, region_hint}` → "운영 환경 태그 + 캐시 만료(TTL 7일)" 설명만 |
+| 수정 후 | 요청에 `force_refresh`(기본 false). 응답 `{clinic_id, clinic_name, tags, discarded_sentence_count, from_cache, expires_at}` |
+| 왜 바꿔야 했나 | 관리자가 캐시를 무시하고 다시 수집할 수단이 필요합니다. 버린 문장 수와 캐시 여부는 가드레일이 동작했는지 확인하는 데 씁니다. |
+
+### B-20. 5-1 / 5-3 다이어리 응답 모양
+| | 내용 |
+| --- | --- |
+| 원래 명세 | 5-1 "필터 칩 카운트, 썸네일, 완화율, 가성비 요약", 5-3 "모든 체크포인트 이미지 + 일자별 Vision 판독" 설명만 |
+| 수정 후 | 5-1: `{counts:{ALL, IN_RECOVERY, SETTLED}, items, next_cursor}` + `limit`/`cursor` (decisions.md D-15). 5-3: 다이어리 정보 + `procedures` + `checkpoints[]`(각 체크포인트의 `latest_checkup`) + `settlement`(정산 전 null) |
+| 왜 바꿔야 했나 | 모양이 정해져 있지 않았습니다. 체크포인트마다 최신 촬영을 붙여 두면 슬라이더 좌/우를 바꿀 때 추가 호출이 없습니다. |
+
+### B-21. 5-4 촬영 응답 필드와 409
+| | 내용 |
+| --- | --- |
+| 원래 명세 | `{checkup_id, day_offset, images, vision_verdict}` |
+| 수정 후 | `checkpoint_id`, `captured_at`, `photo_purged`(6-5 로 사진만 파기됨), `vision_verdict.model_version`(mock 은 `mock-v0`) 추가. 이미 정산된 다이어리에 촬영하면 `409 DIARY_ALREADY_SETTLED` |
+| 왜 바꿔야 했나 | 사진을 파기해도 판독 텍스트는 남으므로 화면이 "사진 없음" 을 표시할 근거가 필요합니다. `model_version` 은 mock 결과와 실제 AI 결과를 구분합니다 (decisions.md D-4). 정산 후 촬영은 정산 결과와 맞지 않게 됩니다. |
+
+### B-22. 6-6 탈퇴 응답 모양
+| | 내용 |
+| --- | --- |
+| 원래 명세 | "DB cascade 삭제 + 스토리지 즉시 파기 + 소셜 연결 해제 결과" 설명만 |
+| 수정 후 | `{deleted: true, deleted_file_count, unlinked_providers}` |
+| 왜 바꿔야 했나 | 모양이 정해져 있지 않았습니다. 파기 건수와 해제된 로그인 수단을 사용자에게 보여 줄 수 있습니다. |
+
+### B-23. 7-1 해피콜 트리거 응답과 발송 조건
+| | 내용 |
+| --- | --- |
+| 원래 명세 | "대상 건수 + 메시지 로그" 설명만. 발송 조건은 `aicc_outbound_happycall=true` |
+| 수정 후 | 응답 `{base_date, target_count, sent_count, logs:[{diary_id, day_offset, status, message}]}`, `status` = `SENT \| DRY_RUN \| SKIPPED_ALREADY_SENT \| SKIPPED_NO_CONSENT`. 발송 조건에 `AICC_CONTACT` 동의 추가, 같은 (다이어리, day_offset) 은 하루 한 번만 |
+| 왜 바꿔야 했나 | 크론이 두 번 돌아도 두 번 보내지 않아야 하고, 왜 안 보냈는지 로그로 알 수 있어야 합니다. 연락은 별도 동의가 필요합니다 (review.md R-1, R-4). |
+
+### B-24. 7-2 분류 결과 값 목록
+| | 내용 |
+| --- | --- |
+| 원래 명세 | 예시 `triage_status: "CRITICAL_ESCALATION"` 하나 |
+| 수정 후 | `triage_status` = `NORMAL \| WATCH \| CRITICAL_ESCALATION`, `escalation_ticket` 은 에스컬레이션이 없으면 null, `priority` = `URGENT \| HIGH \| NORMAL` |
+| 왜 바꿔야 했나 | 정상 답장과 지켜볼 답장도 같은 API 로 오므로 값 목록이 있어야 프론트와 AICC 업체가 분기할 수 있습니다. |
 
 ---
 
