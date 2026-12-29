@@ -148,6 +148,7 @@ Supabase > **Authentication** > **URL Configuration**
 | 로그인 후 `localhost:5173` 으로 돌아감 | Supabase Site URL 이 아직 localhost 이고, Redirect URLs 에 Vercel 주소가 없음 → 5단계 |
 | 로그인은 되는데 "서버 확인(/auth/me)에 실패했어요." | ① 프론트 `VITE_API_URL` 이 비었거나 틀림 → 고치고 프론트 Redeploy ② 백엔드 `CORS_ORIGINS` 에 프론트 주소가 없음 → 4단계 후 백엔드 Redeploy. 브라우저 F12 > Console 에 `CORS` 글자가 보이면 ② 입니다 |
 | `/health` 가 500 오류 | 백엔드 프로젝트 > **Logs** 탭에서 오류를 확인. Root Directory 가 `backend` 인지 확인 |
+| 채팅/다이어리가 500 이고 문구에 "서버 설정이 잘못됐어요: SUPABASE_PUBLISHABLE_KEY 값이 Supabase 에서 거절됐습니다" | 백엔드 `SUPABASE_PUBLISHABLE_KEY` 값이 틀림 (따옴표·다른 프로젝트 키·오타). 프론트 `VITE_SUPABASE_PUBLISHABLE_KEY` 와 **같은 값**을 넣고 Redeploy. `https://<백엔드-주소>/health/supabase` 에서 각 키가 `"status": "ok"` 인지 확인 (키 값은 보여 주지 않음) |
 | 백엔드 `/api/v1/auth/me` 가 "SUPABASE_URL 이 설정되지 않았습니다" | 백엔드 환경 변수 `SUPABASE_URL` 추가 후 Redeploy |
 | "아직 준비 중이에요" | 해당 로그인 방식이 Supabase 에서 꺼져 있음 (README 3장 참고) |
 
