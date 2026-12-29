@@ -1,0 +1,2625 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>AfterDerma API 명세 v1</title>
+<style>
+:root{--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--bg2:#f6f8fa;--acc:#0969da}
+*{box-sizing:border-box}
+body{margin:0;color:var(--fg);background:#fff;font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Segoe UI",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:1080px;margin:0 auto;padding:32px 28px 80px}
+h1{font-size:28px;border-bottom:2px solid var(--fg);padding-bottom:8px;margin-top:0}
+h2{font-size:22px;border-bottom:1px solid var(--line);padding-bottom:6px;margin-top:48px}
+h3{font-size:19px;margin-top:40px;color:#0b3d91}
+h4{font-size:16px;margin-top:32px;padding:6px 10px;background:var(--bg2);border-left:4px solid var(--acc);border-radius:4px}
+a{color:var(--acc)}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,"D2Coding",monospace;font-size:.88em;background:#eff2f5;padding:.1em .35em;border-radius:4px}
+pre{background:#0f1720;color:#e6edf3;padding:14px 16px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.5}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:6px 9px;vertical-align:top;text-align:left}
+th{background:var(--bg2)}
+tr:nth-child(even) td{background:#fbfcfd}
+blockquote{margin:16px 0;padding:12px 18px;background:#f0f7ff;border:1px solid #b6d4fe;border-radius:8px;color:var(--fg)}
+blockquote p{margin:6px 0}
+del{color:#8c959f}
+hr{border:0;border-top:1px solid var(--line);margin:40px 0}
+.tag{display:inline-block;font-size:12px;line-height:1.4;padding:1px 7px;border-radius:999px;border:1px solid;white-space:nowrap;font-weight:600}
+.tag-chg{background:#fff8c5;border-color:#d4a72c;color:#7d4e00}
+.tag-new{background:#dafbe1;border-color:#4ac26b;color:#116329}
+.tag-del{background:#ffebe9;border-color:#ff8182;color:#a40e26}
+.tag-undoc{background:#fbefff;border-color:#c297ff;color:#6639ba}
+.tag-mock{background:#eef1f4;border-color:#afb8c1;color:#424a53}
+footer{color:var(--muted);font-size:12px;margin-top:48px}
+@media print{
+ body{font-size:11pt}
+ main{max-width:none;padding:0}
+ h2,h3{break-after:avoid}
+ h4{break-after:avoid;background:none;border-left:3px solid #000}
+ pre{white-space:pre-wrap;background:#f6f8fa;color:#000;border:1px solid #ccc;break-inside:avoid}
+ table,blockquote{break-inside:auto}
+ tr{break-inside:avoid}
+ a{color:inherit;text-decoration:none}
+ .tag{border-width:1px}
+ @page{size:A4;margin:14mm}
+}
+</style></head>
+<body><main>
+<h1 id="afterderma-api-명세-v1">AfterDerma API 명세 v1</h1>
+<blockquote>
+<p>v0(오너 작성, 2026-12-09 ~ 12-16)을 같은 구조로 다시 쓴 문서입니다. 내용은 <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/openapi.yaml">openapi.yaml</a>(기준 문서, <code>0.1.0-design</code>)과 똑같이 맞췄습니다.
+원문: <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/spec-v0-original.md">spec-v0-original.md</a> · 바뀐 이유: <strong><a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/spec-changes.md">spec-changes.md</a></strong> · 결정 기록: <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/decisions.md">decisions.md</a> · 위험과 질문: <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/review.md">review.md</a></p>
+</blockquote>
+<p>와이어프레임 &amp; SB (Figma, 비공개): https://www.figma.com/design/xamev1eAsyNhJ4QZ3Obym5/Untitled?node-id=0-1&amp;p=f&amp;t=IaAEefI5BKigeO4o-0</p>
+<blockquote>
+<p><strong>v0 → v1 무엇이 바뀌었나</strong></p>
+<ul>
+<li><strong>로그인 API 2개 삭제.</strong> 게스트 토큰(1-1)과 소셜 로그인(1-2)은 Supabase Auth 가 처리하고, 우리 서버는 토큰 검증만 합니다 (A-1, A-2, B-3).</li>
+<li><strong>게스트 → 회원 전환은 대부분 자동.</strong> <code>linkIdentity</code> 는 user id 가 그대로라 병합할 것이 없고, 이미 가입된 계정으로 로그인한 예외만 <code>POST /auth/merge-guest</code> 를 씁니다 (A-3).</li>
+<li><strong>모든 ID 는 UUID</strong>, 사진·프로필 이미지는 비공개 버킷 + Supabase 10분 서명 URL (B-4, B-5).</li>
+<li><strong>오류 코드 6개 → 18개</strong>, 오류 본문에 <code>request_id</code> 추가. 채팅 SSE 에 <code>error</code> 이벤트, 역질문 칩 모양, 의료 면책 문구 <code>disclaimer</code> 추가 (B-10, B-11).</li>
+<li><strong>서버 간 호출 보안.</strong> AICC 웹훅은 HMAC 서명 + 타임스탬프, 해피콜 트리거와 병원 태그 추출은 <code>X-Service-Secret</code> 서버 내부용 (B-12).</li>
+<li><strong>이메일 로그인 유지</strong>, 프로필 수정(6-2)에서 이메일은 빠짐 (A-5, B-9).</li>
+<li><strong>새로 제안한 API 9개</strong> (일정 수정, 채팅 이어보기, 리포트 다시 보기, 동의, 알림 등). 전체 26 − 2 + 9 = <strong>33개</strong> (B-1, C).</li>
+<li><strong>AI 가 필요한 API 5개는 구현 초기에 같은 모양의 고정 응답(mock)</strong> (A-6).</li>
+</ul>
+<p>각 항목이 <strong>왜</strong> 바뀌었는지는 <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/spec-changes.md">spec-changes.md</a> 에 있습니다.</p>
+</blockquote>
+<p><strong>표시 읽는 법</strong></p>
+<table>
+<thead>
+<tr>
+<th>표시</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="tag tag-chg">✏️ 변경 (B-4)</span></td>
+<td>v0 에서 바뀐 부분. 괄호 안은 <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/spec-changes.md">spec-changes.md</a> 의 항목 번호 (<code>D-n</code> 은 <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/decisions.md">decisions.md</a>)</td>
+</tr>
+<tr>
+<td><span class="tag tag-new">🆕 제안 (C)</span></td>
+<td>v0 에 없던 API 나 필드. 새로 제안한 것 (spec-changes.md C)</td>
+</tr>
+<tr>
+<td><span class="tag tag-del">🗑️ 삭제 (A-1)</span></td>
+<td>v0 에 있었지만 v1 에서 없어진 API</td>
+</tr>
+<tr>
+<td><span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
+<td>openapi.yaml 에는 반영돼 있지만 spec-changes.md 에 항목이 없는 변경. 맨 아래 <a href="#%EB%B6%80%EB%A1%9D-spec-changesmd-%EC%97%90-%EC%95%84%EC%A7%81-%EC%97%86%EB%8A%94-%EB%B3%80%EA%B2%BD">부록</a> 에 모아 둠</td>
+</tr>
+<tr>
+<td><span class="tag tag-mock">🤖 mock</span></td>
+<td>AI 가 필요한 API. 구현 초기에는 같은 모양의 고정 응답 (A-6, openapi <code>x-ai-stub: true</code>)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="0-공통-규격">0. 공통 규격</h2>
+<ul>
+<li><strong>Base URL</strong> <span class="tag tag-chg">✏️ 변경 (B-6)</span>
+<ul>
+<li>로컬: <code>http://localhost:8000/api/v1</code></li>
+<li>운영: <code>https://api.afterderma.io/api/v1</code> (도메인 미확정, review.md Q-13)</li>
+</ul>
+</li>
+<li><strong>날짜/시간</strong>: 날짜는 <code>YYYY-MM-DD</code> (Asia/Seoul 기준 달력 날짜), 시각은 <code>+09:00</code> 오프셋이 붙은 ISO 8601 (<code>2026-12-15T22:00:00+09:00</code>).</li>
+<li><strong>ID</strong>: 모든 ID 는 UUID 문자열 (<code>7c9e6679-7425-40de-944b-e07fc1f90ae7</code>). <code>usr_7721</code> 같은 접두어 ID 는 쓰지 않습니다. <span class="tag tag-chg">✏️ 변경 (B-4)</span></li>
+<li><strong>인증 헤더</strong> <span class="tag tag-chg">✏️ 변경 (A-1, A-2, B-3, B-12)</span>
+<ul>
+<li>일반/게스트 API: <code>Authorization: Bearer {SUPABASE_ACCESS_TOKEN}</code>
+<ul>
+<li>토큰은 <strong>Supabase Auth 가 발급</strong>합니다. 우리 API 는 토큰을 발급하지 않고, ES256 서명을 <code>{SUPABASE_URL}/auth/v1/.well-known/jwks.json</code> 공개키로 검증만 합니다 (<code>aud=authenticated</code>, <code>iss={SUPABASE_URL}/auth/v1</code>).</li>
+<li>게스트 = Supabase 익명 로그인 (<code>signInAnonymously</code>). 토큰의 <code>is_anonymous: true</code> 로 판별합니다.</li>
+<li>게스트는 표의 <strong>(GUEST 허용)</strong> API 만 쓸 수 있습니다: <code>/auth/me</code>, <code>/chat/*</code>, <code>/quote-reports/*</code>, <code>/users/me/consents</code>. 나머지는 <code>403 GUEST_ACCESS_DENIED</code>.</li>
+</ul>
+</li>
+<li>크론/관리자 전용 (7-1, 4-3): <code>X-Service-Secret: {SERVICE_SECRET}</code> — 브라우저 코드에 절대 넣지 않음.</li>
+<li>AICC 인바운드 웹훅 (7-2): <code>X-Webhook-Signature</code> + <code>X-Webhook-Timestamp</code> (HMAC-SHA256 서명, 7-2 상세 참고). v0 의 <code>X-Webhook-Secret</code> 고정값 헤더는 쓰지 않습니다 (D-9).</li>
+</ul>
+</li>
+<li><strong>민감 이미지 보안</strong> <span class="tag tag-chg">✏️ 변경 (B-5)</span>
+<ul>
+<li>얼굴 경과 사진(D-0 ~ D+28), 견적서 첨부, 프로필 이미지 모두 Supabase Storage <strong>비공개 버킷</strong>에 저장.</li>
+<li>응답에는 <code>createSignedUrl(path, 600)</code> 로 만든 <strong>10분 만료 서명 URL</strong> 만 줍니다 (v0 의 &quot;Presigned URL&quot;). 공개 CDN 주소는 쓰지 않습니다.</li>
+<li>서명 URL 은 로그에 남기지 않습니다. 예시의 <code>https://{project}.supabase.co/storage/v1/object/sign/...</code> 는 모양만 보여 주는 값입니다.</li>
+</ul>
+</li>
+<li><strong>민감정보 별도 동의</strong> <span class="tag tag-new">🆕 제안 (C)</span> — 건강 정보(<code>SENSITIVE_HEALTH</code>) 동의 없이 2-1 을, 얼굴 사진(<code>FACE_PHOTO</code>) 동의 없이 5-4 를 부르면 <code>403 CONSENT_REQUIRED</code> (review.md R-1).</li>
+<li><strong>목록 페이지네이션</strong> <span class="tag tag-chg">✏️ 변경 (D-15)</span> — <code>limit</code> (1~50, 기본 20) + <code>cursor</code> (이전 응답의 <code>next_cursor</code>, 처음엔 비움). 다음 페이지가 없으면 <code>next_cursor: null</code>.</li>
+<li><strong>공통 에러 포맷</strong> <span class="tag tag-chg">✏️ 변경 (B-10: <code>request_id</code> 추가)</span></li>
+</ul>
+<pre><code class="language-json">{
+  &quot;error&quot;: {
+    &quot;code&quot;: &quot;GUEST_ACCESS_DENIED&quot;,
+    &quot;message&quot;: &quot;시술 이력 저장 및 예후 관리는 소셜 로그인 후 이용 가능합니다.&quot;,
+    &quot;field&quot;: null,
+    &quot;timestamp&quot;: &quot;2026-12-15T22:00:00+09:00&quot;,
+    &quot;request_id&quot;: &quot;8d2f1b9e&quot;
+  }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>필드</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>code</td>
+<td>아래 표의 오류 코드</td>
+</tr>
+<tr>
+<td>message</td>
+<td>사용자에게 그대로 보여 줄 수 있는 한국어 문장</td>
+</tr>
+<tr>
+<td>field</td>
+<td>문제가 된 입력 필드 (없으면 <code>null</code>)</td>
+</tr>
+<tr>
+<td>timestamp</td>
+<td>오류 발생 시각</td>
+</tr>
+<tr>
+<td>request_id</td>
+<td>서버 로그와 맞춰 보기 위한 id 🆕 (B-10)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>에러 코드 (18개)</strong> <span class="tag tag-chg">✏️ 변경 (B-10: 6개 → 18개)</span></p>
+<table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th>code</th>
+<th>조건</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td>INVALID_PARAMETER</td>
+<td>필수 값 누락, 형식 오류, 허용 범위 초과. 입력 검증 오류는 모두 400 으로 통일 (D-12)</td>
+<td></td>
+</tr>
+<tr>
+<td>400</td>
+<td>GUEST_TOKEN_INVALID</td>
+<td>1-4 에 보낸 게스트 토큰이 게스트 토큰이 아니거나 만료됨</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>401</td>
+<td>UNAUTHORIZED</td>
+<td>토큰 없음</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>401</td>
+<td>TOKEN_EXPIRED</td>
+<td>만료되었거나 위조된 JWT</td>
+<td></td>
+</tr>
+<tr>
+<td>403</td>
+<td>GUEST_ACCESS_DENIED</td>
+<td>게스트 토큰으로 회원 전용 API 호출</td>
+<td></td>
+</tr>
+<tr>
+<td>403</td>
+<td>CONSENT_REQUIRED</td>
+<td>필요한 별도 동의(<code>SENSITIVE_HEALTH</code>, <code>FACE_PHOTO</code>)가 없음</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>403</td>
+<td>FORBIDDEN</td>
+<td>서비스 비밀값 또는 웹훅 서명이 틀림</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>404</td>
+<td>RESOURCE_NOT_FOUND</td>
+<td>없거나 본인 소유가 아님 (남의 것인지 여부는 알려주지 않음)</td>
+<td></td>
+</tr>
+<tr>
+<td>409</td>
+<td>DIARY_ALREADY_SETTLED</td>
+<td>이미 정산된 다이어리에 다시 정산 등</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>409</td>
+<td>HISTORY_MANAGED_BY_DIARY</td>
+<td>다이어리에서 온 이력(<code>source: DIARY</code>)을 2-3 으로 삭제하려 함</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>413</td>
+<td>PAYLOAD_TOO_LARGE</td>
+<td>파일이 너무 큼 (첨부·경과 사진 10MB, 프로필 5MB)</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>415</td>
+<td>UNSUPPORTED_MEDIA_TYPE</td>
+<td>JPG/PNG/WEBP 가 아닌 파일</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>422</td>
+<td>IMAGE_QUALITY_TOO_LOW</td>
+<td>얼굴 랜드마크 식별 불가 (어둡거나 흔들림)</td>
+<td></td>
+</tr>
+<tr>
+<td>429</td>
+<td>RATE_LIMITED</td>
+<td>요청 한도 초과. <code>Retry-After</code> 헤더(초)를 함께 줌</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>500</td>
+<td>INTERNAL_ERROR</td>
+<td>서버 내부 오류 (openapi.yaml 에 응답 정의는 아직 없음)</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>501</td>
+<td>NOT_IMPLEMENTED</td>
+<td>아직 구현 전 (6-4 <code>format=pdf</code>)</td>
+<td>🆕</td>
+</tr>
+<tr>
+<td>502</td>
+<td>EXTERNAL_CRAWL_TIMEOUT</td>
+<td>병원 리뷰 수집 타임아웃 + 캐시도 없음</td>
+<td></td>
+</tr>
+<tr>
+<td>—</td>
+<td>AI_UNAVAILABLE</td>
+<td>AI 공급자 오류. 채팅 SSE <code>error</code> 이벤트의 <code>code</code> 로 사용 (HTTP 상태는 openapi.yaml 에 정의 없음)</td>
+<td>🆕</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="1-전체-엔드포인트-요약표-총-33개--변경-b-1">1. 전체 엔드포인트 요약표 (총 33개) <span class="tag tag-chg">✏️ 변경 (B-1)</span></h2>
+<p>v0 표는 실제로 26개였습니다 (&quot;22개&quot; 는 이전 숫자). v1 = 26 − 2(삭제) + 9(제안) = <strong>33개</strong>.
+🆕 API 의 번호(1-4, 3-5, 4-4 ~ 4-6, 6-7 ~ 6-10)는 이 문서에서 붙인 것이고, openapi.yaml 에는 <code>x-spec-id</code> 없이 <code>x-status: proposed</code> 로만 표시돼 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>도메인</th>
+<th>번호</th>
+<th>Method</th>
+<th>URI</th>
+<th>화면 매핑 및 역할</th>
+<th>통신 포맷</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Auth</td>
+<td>1-1</td>
+<td><s>POST</s></td>
+<td><s>/auth/guest</s></td>
+<td><span class="tag tag-del">🗑️ 삭제 (A-1)</span> — 게스트는 프론트가 Supabase 익명 로그인(<code>signInAnonymously</code>)으로 시작</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Auth</td>
+<td>1-2</td>
+<td><s>POST</s></td>
+<td><s>/auth/oauth/{provider}</s></td>
+<td><span class="tag tag-del">🗑️ 삭제 (A-2)</span> — 카카오/구글/이메일 로그인과 토큰 발급·갱신은 Supabase Auth 가 처리</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Auth</td>
+<td>1-3</td>
+<td>GET</td>
+<td>/auth/me</td>
+<td>초기 진입/새로고침: 권한(GUEST/MEMBER), 온보딩 여부, 홈 라운지(02/M03) 배너 <strong>(GUEST 허용)</strong></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Auth</td>
+<td>1-4</td>
+<td>POST</td>
+<td>/auth/merge-guest</td>
+<td><span class="tag tag-new">🆕 제안 (C, A-3)</span> 이미 가입된 계정으로 로그인해 user id 가 바뀐 경우에만 게스트 채팅·리포트 이전</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>2-1</td>
+<td>POST</td>
+<td>/users/memories</td>
+<td>온보딩 문진(PC01/M01~02) + &quot;+ 과거 경험 추가&quot; 버튼(PC03/M03) 공용 등록</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>2-2</td>
+<td>GET</td>
+<td>/users/memories</td>
+<td>장기 기억 탭(PC02/M04-A) 주의 원리·쿨타임·누적 이력</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>2-3</td>
+<td>DELETE</td>
+<td>/users/memories/histories/{history_id}</td>
+<td>직접 추가한 과거 이력 1건 삭제 (주의 원리·쿨타임은 조회 때 계산)</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Calendar</td>
+<td>3-1</td>
+<td>GET</td>
+<td>/schedules</td>
+<td>월간 그리드(PC02/M04) 일정 + 다운타임 막대 + 촬영 마커</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Calendar</td>
+<td>3-2</td>
+<td>GET</td>
+<td>/schedules/conflict-check</td>
+<td>일정 추가 팝업(PC09/M10) 충돌 실시간 미리보기</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Calendar</td>
+<td>3-3</td>
+<td>POST</td>
+<td>/schedules</td>
+<td>중요 일정 저장</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Calendar</td>
+<td>3-4</td>
+<td>DELETE</td>
+<td>/schedules/{schedule_id}</td>
+<td>일정 삭제</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Calendar</td>
+<td>3-5</td>
+<td>PATCH</td>
+<td>/schedules/{schedule_id}</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 일정 수정 (일정 팝업 PC09/M10)</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Agent Chat</td>
+<td>4-1</td>
+<td>POST</td>
+<td>/chat/attachments</td>
+<td><span class="tag tag-chg">✏️ 변경 (B-2)</span> 견적서 사진 사전 업로드 <strong>(GUEST 허용)</strong></td>
+<td>Multipart</td>
+</tr>
+<tr>
+<td>Agent Chat</td>
+<td>4-2</td>
+<td>POST</td>
+<td>/chat/stream</td>
+<td><span class="tag tag-chg">✏️ 변경 (B-2)</span> 견적 검증 챗(01/03/M04) 멀티턴, 이미지, 역질문, 리포트 스트리밍 <strong>(GUEST 허용)</strong> <span class="tag tag-mock">🤖 mock</span></td>
+<td>SSE</td>
+</tr>
+<tr>
+<td>Agent Chat</td>
+<td>4-3</td>
+<td>POST</td>
+<td>/clinics/env-extract</td>
+<td><span class="tag tag-chg">✏️ 변경 (B-12)</span> <strong>서버 내부용.</strong> 병원 리뷰 수집 + 운영 환경 태그 추출 <span class="tag tag-mock">🤖 mock</span></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Agent Chat</td>
+<td>4-4</td>
+<td>GET</td>
+<td>/chat/sessions</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 내 채팅 목록 (새로고침 후 이어보기) <strong>(GUEST 허용)</strong></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Agent Chat</td>
+<td>4-5</td>
+<td>GET</td>
+<td>/chat/sessions/{session_id}/messages</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 채팅 메시지 다시 불러오기 <strong>(GUEST 허용)</strong></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Agent Chat</td>
+<td>4-6</td>
+<td>GET</td>
+<td>/quote-reports/{report_id}</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 견적 리포트 다시 보기 (홈 배너 &quot;최근 검증 견적&quot;) <strong>(GUEST 허용)</strong></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Vision&amp;Diary</td>
+<td>5-1</td>
+<td>GET</td>
+<td>/diaries</td>
+<td>다이어리 목록(04/M05) 필터(전체/회복중/정산완료) + 칩 카운트</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Vision&amp;Diary</td>
+<td>5-2</td>
+<td>POST</td>
+<td>/diaries</td>
+<td>채팅 리포트 연동 또는 직접 입력으로 다이어리 생성</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Vision&amp;Diary</td>
+<td>5-3</td>
+<td>GET</td>
+<td>/diaries/{diary_id}</td>
+<td>예후 상세(05/M06) 전/후 슬라이더 + 일자별 Vision 판독</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>Vision&amp;Diary</td>
+<td>5-4</td>
+<td>POST</td>
+<td>/diaries/{diary_id}/checkups</td>
+<td>고스트 카메라(07/M07) 정렬 메타 + 경과 사진 + Vision 판독 <span class="tag tag-mock">🤖 mock</span></td>
+<td>Multipart</td>
+</tr>
+<tr>
+<td>Vision&amp;Diary</td>
+<td>5-5</td>
+<td>POST</td>
+<td>/diaries/{diary_id}/settle</td>
+<td>D+28 ROI 정산 + 장기 기억 반영</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-1</td>
+<td>GET</td>
+<td>/users/me/settings</td>
+<td>마이페이지(PC08/M09) 통합 조회</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-2</td>
+<td>PATCH</td>
+<td>/users/me/profile</td>
+<td>프로필 수정(PC10/M11) 닉네임·이미지만 <span class="tag tag-chg">✏️ 변경 (B-9)</span></td>
+<td>Multipart</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-3</td>
+<td>PATCH</td>
+<td>/users/me/preferences</td>
+<td>피부 성향 + 알림 토글</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-4</td>
+<td>GET</td>
+<td>/users/me/export</td>
+<td>전체 텍스트 기록 내보내기 (json, pdf 는 501)</td>
+<td>JSON/Binary</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-5</td>
+<td>DELETE</td>
+<td>/users/me/photos</td>
+<td>얼굴 사진만 일괄 영구 파기</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-6</td>
+<td>DELETE</td>
+<td>/users/me</td>
+<td>회원 탈퇴 + 전 데이터 즉시 파기</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-7</td>
+<td>GET</td>
+<td>/users/me/consents</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 내 동의 현황 <strong>(GUEST 허용)</strong></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-8</td>
+<td>POST</td>
+<td>/users/me/consents</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 동의/철회 기록 (온보딩 문진 전, 첫 촬영 전) <strong>(GUEST 허용)</strong></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-9</td>
+<td>GET</td>
+<td>/notifications</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 알림 목록 (<code>unread_notification_count</code> 의 짝, 화면 미정)</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>MyPage</td>
+<td>6-10</td>
+<td>POST</td>
+<td>/notifications/read</td>
+<td><span class="tag tag-new">🆕 제안 (C)</span> 알림 읽음 처리</td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>AICC</td>
+<td>7-1</td>
+<td>POST</td>
+<td>/aicc/outbound-trigger</td>
+<td>D+1/D+3/D+7 해피콜 발송 트리거 (크론/관리자, <code>X-Service-Secret</code>) <span class="tag tag-chg">✏️ 변경 (B-12)</span> <span class="tag tag-mock">🤖 mock</span></td>
+<td>JSON</td>
+</tr>
+<tr>
+<td>AICC</td>
+<td>7-2</td>
+<td>POST</td>
+<td>/aicc/inbound-webhook</td>
+<td>환자 답장 Triage + 병원 에스컬레이션 (HMAC 서명) <span class="tag tag-chg">✏️ 변경 (B-12)</span> <span class="tag tag-mock">🤖 mock</span></td>
+<td>Webhook</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="2-도메인별-상세">2. 도메인별 상세</h2>
+<p>예시 JSON 은 openapi.yaml 의 스키마와 필드 예시값으로 만든 것입니다 (1-3 은 openapi.yaml 예시 그대로). 같은 대상에는 문서 전체에서 같은 UUID 를 씁니다.</p>
+<table>
+<thead>
+<tr>
+<th>예시 UUID</th>
+<th>대상</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>7c9e6679-7425-40de-944b-e07fc1f90ae7</code></td>
+<td>회원 태웅 (user_id)</td>
+</tr>
+<tr>
+<td><code>9b2f0c1e-1111-4a5b-9c3d-000000000009</code></td>
+<td>게스트 (user_id)</td>
+</tr>
+<tr>
+<td><code>1b4e28ba-2fa1-11d2-883f-0016d3cca427</code></td>
+<td>다이어리 &quot;울쎄라 300샷 + 쥬베룩 볼륨&quot; (diary_id)</td>
+</tr>
+<tr>
+<td><code>3f2504e0-4f89-41d3-9a0c-0305e82c3301</code></td>
+<td>강남 A의원 견적 리포트 (report_id)</td>
+</tr>
+<tr>
+<td><code>6fa459ea-ee8a-3ca4-894e-db77e160355e</code></td>
+<td>청담 B클리닉 견적 리포트 (report_id)</td>
+</tr>
+<tr>
+<td><code>16fd2706-8baf-433b-82eb-8c7fada847da</code></td>
+<td>채팅 세션 (session_id)</td>
+</tr>
+<tr>
+<td><code>a3bb189e-8bf9-4888-9912-ace4e6543002</code></td>
+<td>과거 이력 &quot;슈링크&quot; (history_id)</td>
+</tr>
+<tr>
+<td><code>c56a4180-65aa-42ec-a945-5fd21dec0538</code></td>
+<td>일정 &quot;친구 결혼식 참석&quot; (schedule_id)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1-auth">1. Auth</h3>
+<h4 id="1-1-post-authguest--삭제-a-1"><s>1-1 POST /auth/guest</s> <span class="tag tag-del">🗑️ 삭제 (A-1)</span></h4>
+<ul>
+<li><strong>대체</strong>: 프론트가 <code>supabase.auth.signInAnonymously()</code> 를 부릅니다. Supabase 가 회원과 같은 모양의 토큰을 주고, 토큰의 <code>is_anonymous: true</code> 로 게스트를 판별합니다.</li>
+<li>v0 의 <code>guest_session_id: &quot;gsess_99102a&quot;</code> 는 없어졌습니다 (B-4). 게스트 채팅·리포트·첨부는 익명 사용자 id 로 서버에 저장되고, 만든 지 24시간이 지나면 배치가 지웁니다 (A-4, D-8).</li>
+</ul>
+<h4 id="1-2-post-authoauthprovider--삭제-a-2"><s>1-2 POST /auth/oauth/{provider}</s> <span class="tag tag-del">🗑️ 삭제 (A-2)</span></h4>
+<ul>
+<li><strong>대체</strong>: 게스트였으면 <code>supabase.auth.linkIdentity({ provider: 'kakao' | 'google' })</code>, 처음부터 로그인이면 <code>signInWithOAuth</code>. 이메일은 로그인 링크 (A-5). 토큰 발급·갱신은 Supabase 가 합니다.</li>
+<li><code>linkIdentity</code> 는 <strong>user id 가 그대로</strong>라 게스트 데이터가 자동으로 회원 것이 됩니다 (A-3). 전환 직후 <code>refreshSession()</code> 을 불러야 <code>is_anonymous</code> 가 풀립니다.</li>
+<li>v0 의 <code>guest_data_merged</code> 병합 기능은 예외 경우만 1-4 로 옮겼습니다.</li>
+</ul>
+<h4 id="1-3-get-authme-guest-허용">1-3 GET /auth/me (GUEST 허용)</h4>
+<p><strong>Method / URI</strong>: <code>GET /auth/me</code></p>
+<p><strong>설명</strong>: 첫 진입/새로고침 때 호출합니다. 회원 여부, 온보딩 여부, 홈 라운지(02/M03) 배너용 진행 중 다이어리 요약 + 최근 검증 견적 1건.
+게스트면 <code>user_type: GUEST</code> 이고 개인화 필드는 <code>null</code> 입니다. <span class="tag tag-chg">✏️ 변경 (A-1: 게스트도 같은 API 로 판별)</span></p>
+<p><strong>Request</strong>: 없음 (Bearer 토큰만)</p>
+<p><strong>Response 200</strong> — 회원 <span class="tag tag-chg">✏️ 변경 (B-4: UUID, B-5: 프로필 이미지는 서명 URL 또는 null)</span></p>
+<pre><code class="language-json">{
+  &quot;user_id&quot;: &quot;7c9e6679-7425-40de-944b-e07fc1f90ae7&quot;,
+  &quot;user_type&quot;: &quot;MEMBER&quot;,
+  &quot;nickname&quot;: &quot;태웅&quot;,
+  &quot;profile_image_url&quot;: null,
+  &quot;is_onboarded&quot;: true,
+  &quot;unread_notification_count&quot;: 1,
+  &quot;active_diary_banner&quot;: {
+    &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+    &quot;clinic_name&quot;: &quot;강남 A의원&quot;,
+    &quot;title&quot;: &quot;울쎄라 300샷 + 쥬베룩 볼륨&quot;,
+    &quot;day_offset&quot;: 4,
+    &quot;today_checkpoint_due&quot;: true,
+    &quot;checkpoint_label&quot;: &quot;D+4 엠보싱 소실 확인 촬영일&quot;
+  },
+  &quot;recent_quote_summary&quot;: {
+    &quot;report_id&quot;: &quot;6fa459ea-ee8a-3ca4-894e-db77e160355e&quot;,
+    &quot;clinic_name&quot;: &quot;청담 B클리닉&quot;,
+    &quot;summary&quot;: &quot;올리지오 + 리쥬란 · 평균 시세 적정&quot;
+  }
+}
+</code></pre>
+<p><strong>Response 200</strong> — 게스트 🆕 (A-1)</p>
+<pre><code class="language-json">{
+  &quot;user_id&quot;: &quot;9b2f0c1e-1111-4a5b-9c3d-000000000009&quot;,
+  &quot;user_type&quot;: &quot;GUEST&quot;,
+  &quot;nickname&quot;: null,
+  &quot;profile_image_url&quot;: null,
+  &quot;is_onboarded&quot;: false,
+  &quot;unread_notification_count&quot;: 0,
+  &quot;active_diary_banner&quot;: null,
+  &quot;recent_quote_summary&quot;: null
+}
+</code></pre>
+<p><strong>오류</strong>: 401</p>
+<h4 id="1-4-post-authmerge-guest--제안-c-a-3">1-4 POST /auth/merge-guest <span class="tag tag-new">🆕 제안 (C, A-3)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /auth/merge-guest</code></p>
+<p><strong>설명</strong>: <strong>대부분은 부를 필요가 없습니다.</strong> 게스트가 <strong>이미 가입된</strong> 카카오/구글 계정으로 로그인해서 user id 가 바뀐 경우에만 씁니다.</p>
+<ol>
+<li>프론트가 <code>linkIdentity</code> 를 시도 → &quot;이미 다른 계정에 연결된 identity&quot; 오류</li>
+<li>로그인 전환 <strong>전에</strong> 게스트 세션을 <code>refreshSession()</code> 해서 새 게스트 access token 을 보관</li>
+<li>기존 계정으로 로그인 → 이 API 를 회원 토큰으로 인증 + body 에 게스트 토큰을 넣어 호출</li>
+<li>서버가 게스트 토큰을 검증(서명, 만료, <code>is_anonymous=true</code>)해 &quot;그 게스트 본인&quot; 임을 확인한 뒤 채팅 세션/메시지/첨부/견적 리포트의 <code>user_id</code> 를 회원 id 로 바꾸고 게스트 사용자를 삭제</li>
+</ol>
+<p>v0 처럼 게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수 있으므로, 반드시 게스트 <strong>토큰</strong>으로 증명받습니다.</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>guest_access_token</td>
+<td>String</td>
+<td>Y</td>
+<td>만료 전 (기본 1시간)</td>
+<td>게스트(익명) 세션의 access token</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong></p>
+<pre><code class="language-json">{
+  &quot;merged_chat_session_count&quot;: 2,
+  &quot;merged_quote_report_count&quot;: 1,
+  &quot;guest_user_deleted&quot;: true
+}
+</code></pre>
+<p><strong>오류</strong>: 400 <code>GUEST_TOKEN_INVALID</code>, 401, 403 (게스트 토큰으로 호출)</p>
+<hr />
+<h3 id="2-memory">2. Memory</h3>
+<h4 id="2-1-post-usersmemories-온보딩--과거-경험-추가-공용">2-1 POST /users/memories (온보딩 + 과거 경험 추가 공용)</h4>
+<p><strong>Method / URI</strong>: <code>POST /users/memories</code></p>
+<p><strong>설명</strong>: 시술명(<code>procedure_raw_name</code>)을 표준 카탈로그(<code>procedure_catalog</code> 의 이름/별칭)에 매핑하고, 저장 후 다시 계산한 <strong>장기 기억 전체</strong>를 돌려줍니다. 온보딩 화면에서 처음 부르면 <code>is_onboarded</code> 가 true 가 됩니다.
+매핑은 처음엔 문자열 일치로 하고, 실패하면 <code>catalog_name: null</code> 로 저장합니다 (LLM 매핑은 나중에).
+건강 정보 별도 동의(<code>SENSITIVE_HEALTH</code>)가 없으면 <code>403 CONSENT_REQUIRED</code>. 🆕 (C, B-10)</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>skin_concerns</td>
+<td>Array&lt;String&gt;</td>
+<td>N</td>
+<td>최대 3개, 중복 불가, 각 <code>#</code> + 1~20자</td>
+<td>피부 고민 (예 <code>[&quot;#탄력·처짐&quot;,&quot;#모공·결&quot;]</code>)</td>
+</tr>
+<tr>
+<td>pain_sensitivity</td>
+<td>String</td>
+<td>N</td>
+<td><code>LOW</code> | <code>MEDIUM</code> | <code>HIGH</code></td>
+<td>통증 민감도</td>
+</tr>
+<tr>
+<td>past_histories</td>
+<td>Array&lt;Object&gt;</td>
+<td>Y</td>
+<td>0~20개</td>
+<td>&quot;받아본 시술 없음&quot; 이면 <code>[]</code></td>
+</tr>
+<tr>
+<td>└ procedure_raw_name</td>
+<td>String</td>
+<td>Y</td>
+<td>1~50자</td>
+<td>사용자가 쓴 시술명 (예 &quot;슈링크&quot;, &quot;인모드 FX&quot;)</td>
+</tr>
+<tr>
+<td>└ performed_at</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD, 오늘 또는 과거</td>
+<td>&quot;3개월 전쯤&quot; 칩은 프론트가 날짜로 바꿔서 보냄</td>
+</tr>
+<tr>
+<td>└ shot_or_volume</td>
+<td>String</td>
+<td>N</td>
+<td>최대 30자</td>
+<td>&quot;300샷&quot;, &quot;이중턱+심부볼&quot;</td>
+</tr>
+<tr>
+<td>└ cost</td>
+<td>Integer</td>
+<td>N</td>
+<td>≥ 0</td>
+<td>비용 (원)</td>
+</tr>
+<tr>
+<td>└ actual_downtime_days</td>
+<td>Integer</td>
+<td>N</td>
+<td>0~60</td>
+<td>실제 다운타임 (개인 회복 계수 산출)</td>
+</tr>
+<tr>
+<td>└ satisfaction_score</td>
+<td>Integer</td>
+<td>N</td>
+<td>1~5</td>
+<td>만족도</td>
+</tr>
+<tr>
+<td>└ reaction_tags</td>
+<td>Array&lt;String&gt;</td>
+<td>N</td>
+<td>최대 10개, 각 <code>#</code> + 1~20자</td>
+<td><code>[&quot;#볼패임느낌&quot;,&quot;#통증심함&quot;]</code></td>
+</tr>
+<tr>
+<td>└ memo</td>
+<td>String</td>
+<td>N</td>
+<td>최대 300자</td>
+<td>메모</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4: <code>memory_profile_id</code> 삭제, B-7: <code>updated_recovery_factor</code> → <code>personal_recovery_factor</code>, B-8: <code>caused_by_history</code> 문자열 → <code>caused_by</code> 객체)</span> · <code>histories</code> 포함 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<pre><code class="language-json">{
+  &quot;saved_count&quot;: 1,
+  &quot;personal_recovery_factor&quot;: 1.15,
+  &quot;caution_principles&quot;: [
+    {
+      &quot;principle_code&quot;: &quot;HIFU&quot;,
+      &quot;principle_name&quot;: &quot;고강도 집속 초음파(HIFU)&quot;,
+      &quot;caused_by&quot;: {
+        &quot;history_id&quot;: &quot;a3bb189e-8bf9-4888-9912-ace4e6543002&quot;,
+        &quot;procedure_name&quot;: &quot;슈링크&quot;,
+        &quot;performed_at&quot;: &quot;2026-05-10&quot;
+      },
+      &quot;satisfaction_score&quot;: 2,
+      &quot;tags&quot;: [&quot;#볼패임느낌&quot;, &quot;#통증심함&quot;],
+      &quot;related_devices&quot;: [&quot;울쎄라&quot;, &quot;슈링크&quot;, &quot;리니어지&quot;, &quot;브이로&quot;]
+    }
+  ],
+  &quot;active_cooltimes&quot;: [
+    {
+      &quot;principle_code&quot;: &quot;BOTULINUM_TOXIN&quot;,
+      &quot;procedure_name&quot;: &quot;스킨보톡스&quot;,
+      &quot;last_performed_at&quot;: &quot;2026-10-15&quot;,
+      &quot;elapsed_days&quot;: 61,
+      &quot;min_interval_days&quot;: 90,
+      &quot;available_from&quot;: &quot;2027-01-13&quot;,
+      &quot;remaining_days&quot;: 29
+    }
+  ],
+  &quot;histories&quot;: [
+    {
+      &quot;history_id&quot;: &quot;a3bb189e-8bf9-4888-9912-ace4e6543002&quot;,
+      &quot;source&quot;: &quot;MANUAL&quot;,
+      &quot;diary_id&quot;: null,
+      &quot;diary_status&quot;: null,
+      &quot;procedure_raw_name&quot;: &quot;슈링크&quot;,
+      &quot;catalog_name&quot;: &quot;슈링크 유니버스&quot;,
+      &quot;principle_code&quot;: &quot;HIFU&quot;,
+      &quot;performed_at&quot;: &quot;2026-05-10&quot;,
+      &quot;shot_or_volume&quot;: &quot;300샷&quot;,
+      &quot;cost&quot;: 390000,
+      &quot;actual_downtime_days&quot;: 2,
+      &quot;satisfaction_score&quot;: 2,
+      &quot;reaction_tags&quot;: [&quot;#볼패임느낌&quot;, &quot;#통증심함&quot;],
+      &quot;memo&quot;: null
+    }
+  ]
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>응답 필드</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>saved_count</td>
+<td>POST 응답에서만. 이번에 저장한 건수</td>
+</tr>
+<tr>
+<td>personal_recovery_factor</td>
+<td>0.3~3.0. 1.00 = 평균 회복 속도, 클수록 회복이 느림</td>
+</tr>
+<tr>
+<td>caution_principles[].caused_by</td>
+<td>이 주의 원리를 만든 이력 (눌러서 해당 이력으로 이동) ✏️ (B-8)</td>
+</tr>
+<tr>
+<td>histories[].source</td>
+<td><code>MANUAL</code> (직접 추가) | <code>DIARY</code> (다이어리 정산에서 자동 생성) <span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
+</tr>
+<tr>
+<td>histories[].diary_status</td>
+<td><code>IN_RECOVERY</code> | <code>SETTLED</code> | null</td>
+</tr>
+<tr>
+<td>histories[].catalog_name</td>
+<td>표준 이름 매핑 결과 (실패 시 null)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>오류</strong>: 400, 401, 403 (<code>GUEST_ACCESS_DENIED</code> / <code>CONSENT_REQUIRED</code>)</p>
+<h4 id="2-2-get-usersmemories">2-2 GET /users/memories</h4>
+<p><strong>Method / URI</strong>: <code>GET /users/memories?sort=latest|satisfaction</code></p>
+<p><strong>설명</strong>: 장기 기억 탭. 2-1 응답과 같은 모양(<code>saved_count</code> 만 없음): <code>personal_recovery_factor</code>, <code>caution_principles</code>, <code>active_cooltimes</code>, <code>histories</code>(진행 중 다이어리 + 정산 완료 다이어리 + 직접 추가 과거 경험 통합).</p>
+<p><strong>Request</strong> (Query)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sort</td>
+<td>String</td>
+<td>N</td>
+<td><code>latest</code> | <code>satisfaction</code>, 기본 <code>latest</code></td>
+<td>이력 정렬</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong>: 2-1 Response 에서 <code>saved_count</code> 를 뺀 모양.</p>
+<p><strong>오류</strong>: 401, 403</p>
+<h4 id="2-3-delete-usersmemorieshistorieshistory_id">2-3 DELETE /users/memories/histories/{history_id}</h4>
+<p><strong>Method / URI</strong>: <code>DELETE /users/memories/histories/{history_id}</code></p>
+<p><strong>설명</strong>: 과거 이력 1건 삭제. <code>source: MANUAL</code> 이력만 삭제할 수 있습니다. 다이어리에서 온 이력(<code>source: DIARY</code>)은 다이어리 쪽에서 관리하므로 <code>409 HISTORY_MANAGED_BY_DIARY</code> 🆕 (B-10, review.md Q-9).
+주의 원리/쿨타임은 저장값이 아니라 조회 때 계산하므로 v0 의 &quot;재계산&quot; 작업이 따로 없습니다.</p>
+<p><strong>Request</strong> (Path)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>history_id</td>
+<td>String (uuid)</td>
+<td>Y</td>
+<td>UUID</td>
+<td>삭제할 이력</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 204</strong> (본문 없음)</p>
+<p><strong>오류</strong>: 401, 403, 404, 409</p>
+<hr />
+<h3 id="3-calendar">3. Calendar</h3>
+<h4 id="3-1-get-schedules">3-1 GET /schedules</h4>
+<p><strong>Method / URI</strong>: <code>GET /schedules?from=2026-12-01&amp;to=2026-12-31</code></p>
+<p><strong>설명</strong>: 월간 그리드. ① 개인 일정 칩(<code>schedules</code>) ② 다운타임 가로 막대(<code>downtime_spans</code>) ③ 촬영 마커(<code>checkup_markers</code>).</p>
+<p><strong>Request</strong> (Query)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>from</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD</td>
+<td>시작일</td>
+</tr>
+<tr>
+<td>to</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD, 포함(inclusive), <code>from</code> 부터 최대 62일</td>
+<td>종료일</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-13: <code>month</code> → <code>from</code>/<code>to</code>)</span> · 촬영 마커에 <code>checkpoint_id</code>, <code>day_offset</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<pre><code class="language-json">{
+  &quot;from&quot;: &quot;2026-12-01&quot;,
+  &quot;to&quot;: &quot;2026-12-31&quot;,
+  &quot;schedules&quot;: [
+    {
+      &quot;schedule_id&quot;: &quot;c56a4180-65aa-42ec-a945-5fd21dec0538&quot;,
+      &quot;title&quot;: &quot;친구 결혼식 참석&quot;,
+      &quot;event_date&quot;: &quot;2026-12-19&quot;,
+      &quot;importance&quot;: &quot;HIGH&quot;,
+      &quot;memo&quot;: &quot;신부 대기실 단체 사진 촬영&quot;,
+      &quot;is_conflict_with_active_recovery&quot;: false
+    }
+  ],
+  &quot;downtime_spans&quot;: [
+    {
+      &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+      &quot;label&quot;: &quot;엠보싱·붓기 다운타임 (울쎄라+쥬베룩)&quot;,
+      &quot;start_date&quot;: &quot;2026-12-09&quot;,
+      &quot;end_date&quot;: &quot;2026-12-13&quot;
+    }
+  ],
+  &quot;checkup_markers&quot;: [
+    {
+      &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+      &quot;checkpoint_id&quot;: &quot;e7a1c2d4-0001-4c5e-8f00-1b4e28ba0001&quot;,
+      &quot;date&quot;: &quot;2026-12-10&quot;,
+      &quot;day_offset&quot;: 1,
+      &quot;label&quot;: &quot;D+1 촬영&quot;,
+      &quot;completed&quot;: true
+    },
+    {
+      &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+      &quot;checkpoint_id&quot;: &quot;e7a1c2d4-0004-4c5e-8f00-1b4e28ba0004&quot;,
+      &quot;date&quot;: &quot;2026-12-13&quot;,
+      &quot;day_offset&quot;: 4,
+      &quot;label&quot;: &quot;D+4 촬영&quot;,
+      &quot;completed&quot;: false
+    }
+  ]
+}
+</code></pre>
+<p><strong>오류</strong>: 400, 401, 403</p>
+<h4 id="3-2-get-schedulesconflict-check">3-2 GET /schedules/conflict-check</h4>
+<p><strong>Method / URI</strong>: <code>GET /schedules/conflict-check?date=2026-12-19&amp;importance=HIGH</code></p>
+<p><strong>설명</strong>: 일정 추가 팝업의 실시간 충돌 미리보기. 진행 중 다이어리의 다운타임 종료일 + 버퍼(HIGH = 2일, NORMAL = 0일, D-7)와 겹치는지 계산합니다. DB 에 저장하지 않는 읽기 전용 계산입니다.</p>
+<p><strong>Request</strong> (Query)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>date</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD</td>
+<td>넣으려는 일정 날짜</td>
+</tr>
+<tr>
+<td>importance</td>
+<td>String</td>
+<td>Y</td>
+<td><code>HIGH</code> | <code>NORMAL</code></td>
+<td>일정 중요도 (버퍼 결정)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong></p>
+<pre><code class="language-json">{
+  &quot;target_date&quot;: &quot;2026-12-19&quot;,
+  &quot;is_conflict&quot;: false,
+  &quot;active_recovery_end_date&quot;: &quot;2026-12-13&quot;,
+  &quot;buffer_days_applied&quot;: 2,
+  &quot;preview_message&quot;: &quot;진행 중 시술 회복일(12/13 종료)과 충돌 없음&quot;
+}
+</code></pre>
+<p><code>active_recovery_end_date</code> 는 진행 중 다이어리가 없으면 <code>null</code>.</p>
+<p><strong>오류</strong>: 400, 401, 403</p>
+<h4 id="3-3-post-schedules">3-3 POST /schedules</h4>
+<p><strong>Method / URI</strong>: <code>POST /schedules</code></p>
+<p><strong>설명</strong>: 중요 일정 저장. 응답에 충돌 여부가 포함됩니다.</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>title</td>
+<td>String</td>
+<td>Y</td>
+<td>1~40자</td>
+<td>일정 제목 (예 &quot;친구 결혼식 참석&quot;)</td>
+</tr>
+<tr>
+<td>event_date</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD</td>
+<td>일정 날짜</td>
+</tr>
+<tr>
+<td>importance</td>
+<td>String</td>
+<td>Y</td>
+<td><code>HIGH</code> | <code>NORMAL</code></td>
+<td>중요도</td>
+</tr>
+<tr>
+<td>memo</td>
+<td>String | null</td>
+<td>N</td>
+<td>최대 150자</td>
+<td>메모</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 201</strong> (일정 전체 모양)</p>
+<pre><code class="language-json">{
+  &quot;schedule_id&quot;: &quot;c56a4180-65aa-42ec-a945-5fd21dec0538&quot;,
+  &quot;title&quot;: &quot;친구 결혼식 참석&quot;,
+  &quot;event_date&quot;: &quot;2026-12-19&quot;,
+  &quot;importance&quot;: &quot;HIGH&quot;,
+  &quot;memo&quot;: &quot;신부 대기실 단체 사진 촬영&quot;,
+  &quot;is_conflict_with_active_recovery&quot;: false
+}
+</code></pre>
+<p><strong>오류</strong>: 400, 401, 403</p>
+<h4 id="3-4-delete-schedulesschedule_id">3-4 DELETE /schedules/{schedule_id}</h4>
+<p><strong>Method / URI</strong>: <code>DELETE /schedules/{schedule_id}</code></p>
+<p><strong>Request</strong> (Path): <code>schedule_id</code> (String uuid, Y)</p>
+<p><strong>Response 204</strong> (본문 없음)</p>
+<p><strong>오류</strong>: 401, 403, 404</p>
+<h4 id="3-5-patch-schedulesschedule_id--제안-c">3-5 PATCH /schedules/{schedule_id} <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>PATCH /schedules/{schedule_id}</code></p>
+<p><strong>설명</strong>: 일정 수정. v0 에는 수정 수단이 없어서 지우고 다시 만들어야 했습니다. openapi.yaml 설명은 &quot;보낸 필드만 바꿉니다 (부분 수정)&quot; 입니다.</p>
+<p><strong>Request</strong> (Path <code>schedule_id</code> + JSON) — 3-3 과 같은 필드</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>title</td>
+<td>String</td>
+<td>Y*</td>
+<td>1~40자</td>
+<td>일정 제목</td>
+</tr>
+<tr>
+<td>event_date</td>
+<td>String (date)</td>
+<td>Y*</td>
+<td>YYYY-MM-DD</td>
+<td>일정 날짜</td>
+</tr>
+<tr>
+<td>importance</td>
+<td>String</td>
+<td>Y*</td>
+<td><code>HIGH</code> | <code>NORMAL</code></td>
+<td>중요도</td>
+</tr>
+<tr>
+<td>memo</td>
+<td>String | null</td>
+<td>N</td>
+<td>최대 150자</td>
+<td>메모</td>
+</tr>
+</tbody>
+</table>
+<p>* ⚠️ openapi.yaml 은 3-3 과 같은 스키마(<code>ScheduleInput</code>)를 그대로 써서 세 필드가 <strong>필수</strong>로 되어 있습니다. 설명(부분 수정)과 맞지 않으므로 둘 중 하나를 고쳐야 합니다.</p>
+<p><strong>Response 200</strong>: 3-3 Response 와 같은 모양 (수정된 일정).</p>
+<p><strong>오류</strong>: 400, 401, 403, 404</p>
+<hr />
+<h3 id="4-agent-chat">4. Agent Chat</h3>
+<h4 id="4-1-post-chatattachments-guest-허용--변경-b-2-요약표-번호를-상세-기준으로-통일">4-1 POST /chat/attachments (GUEST 허용) <span class="tag tag-chg">✏️ 변경 (B-2: 요약표 번호를 상세 기준으로 통일)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /chat/attachments</code> (multipart/form-data)</p>
+<p><strong>설명</strong>: 견적서 사진 사전 업로드. 서버가 EXIF(위치정보 등)를 지우고 webp 로 바꿔 <code>chat-attachments/{user_id}/{id}.webp</code> 에 저장합니다. OCR 은 4-2 에서 <code>attachment_id</code> 를 받았을 때 수행합니다.
+요청 한도: 게스트 10회/시간, 회원 30회/시간 🆕 (B-10, review.md R-6).</p>
+<p><strong>Request</strong> (Multipart)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>file</td>
+<td>File</td>
+<td>Y</td>
+<td>JPG / PNG / WEBP, 10MB 이하</td>
+<td>견적서 사진</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4, B-5)</span> · <code>expires_at</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<pre><code class="language-json">{
+  &quot;attachment_id&quot;: &quot;0b7e3a62-5d0c-4f1e-9a43-2c8d7b6e1f10&quot;,
+  &quot;preview_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/chat-attachments/7c9e6679-7425-40de-944b-e07fc1f90ae7/0b7e3a62-5d0c-4f1e-9a43-2c8d7b6e1f10.webp?token=...&quot;,
+  &quot;expires_at&quot;: &quot;2026-12-15T22:10:00+09:00&quot;
+}
+</code></pre>
+<p><code>expires_at</code> 의 의미는 openapi.yaml 에 설명이 없습니다 (서명 URL 만료 시각으로 보임).</p>
+<p><strong>오류</strong>: 400, 401, 413, 415, 429</p>
+<h4 id="4-2-post-chatstream-sse-guest-허용--mock--변경-b-2">4-2 POST /chat/stream (SSE, GUEST 허용) <span class="tag tag-mock">🤖 mock</span> <span class="tag tag-chg">✏️ 변경 (B-2)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /chat/stream</code> (<code>Accept: text/event-stream</code>)</p>
+<p><strong>설명</strong>: 견적 검증 에이전트 채팅. 응답은 <code>text/event-stream</code> 입니다. 브라우저 <code>EventSource</code> 는 POST 를 못 하므로 프론트는 <code>fetch()</code> + <code>ReadableStream</code> (또는 <code>@microsoft/fetch-event-source</code>)으로 읽습니다.</p>
+<ul>
+<li>이벤트 순서(한 턴): <code>session_init</code> → <code>agent_status</code>* → (<code>slot_elicitation</code> 으로 끝나거나) → <code>ui_quote_report</code>? → <code>message_delta</code>* → <code>done</code>. 실패 시 어디서든 <code>error</code> 후 종료.</li>
+<li>15초마다 <code>: keep-alive</code> 주석 줄을 보내 프록시가 연결을 끊지 않게 합니다.</li>
+<li>게스트는 장기 기억/일정이 없으므로 <code>memory_warnings</code>, <code>schedule_and_cooltime</code> 의 배열이 비어 있습니다.</li>
+<li>요청 한도: 게스트 20턴/일, 회원 100턴/일 (LLM 비용 보호).</li>
+<li><strong>구현 초기(mock)</strong>: LLM 없이 아래 예시 리포트를 이벤트 순서대로 흘려보냅니다. 세션/메시지/리포트 저장은 실제 DB 에 합니다 (A-6).</li>
+</ul>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>session_id</td>
+<td>String (uuid) | null</td>
+<td>N</td>
+<td>UUID</td>
+<td>없으면 새 세션</td>
+</tr>
+<tr>
+<td>message</td>
+<td>String</td>
+<td>Y</td>
+<td>1~2000자</td>
+<td>사용자 메시지 (칩을 눌렀으면 칩 라벨)</td>
+</tr>
+<tr>
+<td>attachment_id</td>
+<td>String (uuid) | null</td>
+<td>N</td>
+<td>UUID</td>
+<td>4-1 로 올린 견적서 사진 (OCR 로 시술명/가격 추출)</td>
+</tr>
+<tr>
+<td>planned_procedure_date</td>
+<td>String (date) | null</td>
+<td>N</td>
+<td>YYYY-MM-DD</td>
+<td>없으면 오늘 기준으로 다운타임 시뮬레이션</td>
+</tr>
+<tr>
+<td>quick_reply_value</td>
+<td>String | null</td>
+<td>N</td>
+<td>최대 100자</td>
+<td><code>slot_elicitation</code> 칩을 눌렀을 때 그 칩의 <code>value</code> 🆕 (B-11)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>SSE 이벤트 7종</strong> <span class="tag tag-chg">✏️ 변경 (B-11: 6종 → 7종)</span>. 각 이벤트의 <code>data:</code> 는 JSON 한 줄입니다.</p>
+<pre><code>event: session_init
+data: {&quot;session_id&quot;:&quot;16fd2706-8baf-433b-82eb-8c7fada847da&quot;,&quot;turn_index&quot;:1}
+
+event: message_delta
+data: {&quot;text&quot;:&quot;이 견적은 &quot;}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>event</th>
+<th>data</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>session_init</td>
+<td><code>{session_id, turn_index}</code></td>
+<td>세션 시작. <code>turn_index</code> ≥ 1</td>
+</tr>
+<tr>
+<td>agent_status</td>
+<td><code>{step, display_text}</code></td>
+<td>진행 상황. <code>step</code>: <code>READING_ATTACHMENT</code> | <code>MAPPING_PROCEDURES</code> | <code>CRAWLING_CLINIC_ENV</code> | <code>CHECKING_MEMORY</code> | <code>CHECKING_SCHEDULE</code> | <code>WRITING_REPORT</code> <span class="tag tag-undoc">✏️ 변경 (미기재: step 값 목록 확정)</span></td>
+</tr>
+<tr>
+<td>slot_elicitation</td>
+<td><code>{slot, question, options:[{label, value}], allow_free_text}</code></td>
+<td>정보 부족 시 역질문 Quick Reply 칩. <code>slot</code>: <code>CLINIC_NAME</code> | <code>PROCEDURE_ITEMS</code> | <code>QUOTED_PRICE</code> | <code>PLANNED_DATE</code> | <code>SHOT_OR_VOLUME</code>, <code>options</code> 최대 6개 <span class="tag tag-chg">✏️ 변경 (B-11)</span></td>
+</tr>
+<tr>
+<td>ui_quote_report</td>
+<td>견적 리포트 (아래)</td>
+<td>PC 03 우측 패널 / M04 인라인 카드</td>
+</tr>
+<tr>
+<td>message_delta</td>
+<td><code>{text}</code></td>
+<td>법적 가드레일(진단/처방 표현 차단)을 통과한 자연어 브리핑 토큰 조각</td>
+</tr>
+<tr>
+<td>done</td>
+<td><code>{session_id, draft_report_id}</code></td>
+<td><code>draft_report_id</code> 가 있으면 [이 견적으로 예후 다이어리 시작하기] 버튼 (게스트는 로그인 유도). 없으면 <code>null</code></td>
+</tr>
+<tr>
+<td>error</td>
+<td><code>{code, message}</code></td>
+<td>🆕 (B-11) 스트림 중 실패. <code>code</code> 는 공통 에러 코드 (예 <code>AI_UNAVAILABLE</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><code>agent_status</code> 예시:</p>
+<pre><code class="language-json">{&quot;step&quot;: &quot;CRAWLING_CLINIC_ENV&quot;, &quot;display_text&quot;: &quot;강남 A의원 운영 환경 키워드 및 시술 계보 대조 중...&quot;}
+</code></pre>
+<p><code>slot_elicitation</code> 예시:</p>
+<pre><code class="language-json">{
+  &quot;slot&quot;: &quot;PLANNED_DATE&quot;,
+  &quot;question&quot;: &quot;시술 예정일이 언제인가요?&quot;,
+  &quot;options&quot;: [{&quot;label&quot;: &quot;이번 주 토요일&quot;, &quot;value&quot;: &quot;2026-12-19&quot;}],
+  &quot;allow_free_text&quot;: true
+}
+</code></pre>
+<p><code>ui_quote_report</code> 예시 (4-6 응답과 같은 모양)
+<span class="tag tag-chg">✏️ 변경 (B-4: UUID, B-8: <code>matched_history_id</code>, B-11: <code>disclaimer</code>)</span> · <code>report_id</code> 외에 <code>session_id</code>, <code>created_at</code> 추가, <code>depth: &quot;4.5mm&quot;</code> → <code>depth_mm: 4.5</code>, <code>downtime_conflicts[].schedule_id</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<pre><code class="language-json">{
+  &quot;report_id&quot;: &quot;3f2504e0-4f89-41d3-9a0c-0305e82c3301&quot;,
+  &quot;session_id&quot;: &quot;16fd2706-8baf-433b-82eb-8c7fada847da&quot;,
+  &quot;created_at&quot;: &quot;2026-12-15T21:58:00+09:00&quot;,
+  &quot;clinic_env&quot;: {
+    &quot;clinic_name&quot;: &quot;강남 A의원&quot;,
+    &quot;tags&quot;: [&quot;#1인관리실&quot;, &quot;#원장직접시술&quot;],
+    &quot;price_verdict_label&quot;: &quot;평균 대비 -8.5%&quot;
+  },
+  &quot;layer_distribution&quot;: {
+    &quot;has_redundant_overlap&quot;: false,
+    &quot;epidermis&quot;: [{&quot;name&quot;: &quot;스킨보톡스&quot;, &quot;depth_mm&quot;: 0.5, &quot;principle&quot;: &quot;더모톡신&quot;}],
+    &quot;dermis&quot;: [{&quot;name&quot;: &quot;쥬베룩 볼륨&quot;, &quot;depth_mm&quot;: 2.0, &quot;principle&quot;: &quot;콜라겐 부스터&quot;}],
+    &quot;smas&quot;: [{&quot;name&quot;: &quot;울쎄라 300샷&quot;, &quot;depth_mm&quot;: 4.5, &quot;principle&quot;: &quot;초음파 HIFU&quot;}]
+  },
+  &quot;price_analysis&quot;: {
+    &quot;quoted_price&quot;: 1400000,
+    &quot;regional_avg_sum&quot;: 1530000,
+    &quot;diff_rate_percent&quot;: -8.5,
+    &quot;verdict&quot;: &quot;REASONABLE&quot;
+  },
+  &quot;memory_warnings&quot;: [
+    {
+      &quot;target_item&quot;: &quot;울쎄라&quot;,
+      &quot;matched_history_id&quot;: &quot;a3bb189e-8bf9-4888-9912-ace4e6543002&quot;,
+      &quot;matched_past_item&quot;: &quot;슈링크 (2026-05)&quot;,
+      &quot;shared_principle&quot;: &quot;초음파(HIFU)&quot;,
+      &quot;past_tags&quot;: [&quot;#볼패임느낌&quot;, &quot;#통증심함&quot;]
+    }
+  ],
+  &quot;schedule_and_cooltime&quot;: {
+    &quot;downtime_conflicts&quot;: [
+      {
+        &quot;schedule_id&quot;: &quot;c56a4180-65aa-42ec-a945-5fd21dec0538&quot;,
+        &quot;schedule_title&quot;: &quot;친구 결혼식 참석&quot;,
+        &quot;schedule_date&quot;: &quot;2026-12-19&quot;,
+        &quot;causing_item&quot;: &quot;쥬베룩 볼륨&quot;,
+        &quot;expected_downtime&quot;: &quot;평균 3~4일 (엠보싱)&quot;,
+        &quot;risk_level&quot;: &quot;CAUTION&quot;
+      }
+    ],
+    &quot;cooltime_violations&quot;: [
+      {
+        &quot;target_item&quot;: &quot;스킨보톡스&quot;,
+        &quot;elapsed_days&quot;: 59,
+        &quot;recommended_min_days&quot;: 90,
+        &quot;available_from&quot;: &quot;2027-01-13&quot;
+      }
+    ]
+  },
+  &quot;disclaimer&quot;: &quot;본 정보는 의학적 진단이나 처방이 아니며, 시술 결정은 반드시 의료진과 상담하세요.&quot;
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>리포트 필드</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>price_analysis.verdict</td>
+<td><code>CHEAP</code> | <code>REASONABLE</code> | <code>EXPENSIVE</code> | <code>UNKNOWN</code> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 예시는 <code>REASONABLE</code> 만, <code>UNKNOWN</code> 은 시세 데이터가 없을 때 - review.md Q-4)</span></td>
+</tr>
+<tr>
+<td>price_analysis 의 금액·비율</td>
+<td>모르면 <code>null</code></td>
+</tr>
+<tr>
+<td>downtime_conflicts[].risk_level</td>
+<td><code>SAFE</code> | <code>CAUTION</code> | <code>HIGH_RISK</code> <span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
+</tr>
+<tr>
+<td>clinic_env.clinic_name</td>
+<td>모르면 <code>null</code></td>
+</tr>
+<tr>
+<td>disclaimer</td>
+<td>화면 하단 고정 문구 (의료법 가드레일, review.md R-2) 🆕 (B-11)</td>
+</tr>
+</tbody>
+</table>
+<p><code>done</code> 예시:</p>
+<pre><code class="language-json">{&quot;session_id&quot;: &quot;16fd2706-8baf-433b-82eb-8c7fada847da&quot;, &quot;draft_report_id&quot;: &quot;3f2504e0-4f89-41d3-9a0c-0305e82c3301&quot;}
+</code></pre>
+<p><strong>오류</strong> (스트림 시작 전): 400, 401, 404, 429</p>
+<h4 id="4-3-post-clinicsenv-extract-서버-내부용--mock--변경-b-12-d-10">4-3 POST /clinics/env-extract (서버 내부용) <span class="tag tag-mock">🤖 mock</span> <span class="tag tag-chg">✏️ 변경 (B-12, D-10)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /clinics/env-extract</code> · 인증: <code>X-Service-Secret</code> (Bearer 아님)</p>
+<p><strong>설명</strong>: 병원 리뷰 수집 + 운영 환경 태그 추출. 채팅 파이프라인이 내부 함수로 직접 부르므로 <strong>브라우저에 공개하지 않습니다</strong> (크롤링 남용 방지). HTTP 로는 관리자/배치가 캐시를 미리 채울 때만 부릅니다.
+캐시(<code>clinic_env_caches</code>)가 유효하면(<code>expires_at</code> 이전) 수집하지 않고 캐시를 돌려줍니다. 의료법 위반 소지(효과 보장, 비교 광고 등) 문장은 버리고 태그만 7일 캐시합니다.
+<strong>구현 초기(mock)</strong>: 수집하지 않고 고정 태그를 돌려줍니다. 수집 방식은 법적 검토 후 결정 (review.md R-3, Q-3).</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>clinic_name</td>
+<td>String</td>
+<td>Y</td>
+<td>1~60자</td>
+<td>병원 이름 (예 &quot;강남 A의원&quot;)</td>
+</tr>
+<tr>
+<td>region_hint</td>
+<td>String</td>
+<td>N</td>
+<td>최대 40자</td>
+<td>지역 힌트 (예 &quot;강남구&quot;)</td>
+</tr>
+<tr>
+<td>force_refresh</td>
+<td>Boolean</td>
+<td>N</td>
+<td>기본 false</td>
+<td>캐시를 무시하고 다시 수집 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<pre><code class="language-json">{
+  &quot;clinic_id&quot;: &quot;5e2b7c10-9a3d-4f6b-8c21-0d4e6f8a9b01&quot;,
+  &quot;clinic_name&quot;: &quot;강남 A의원&quot;,
+  &quot;tags&quot;: [&quot;#1인관리실&quot;, &quot;#원장직접시술&quot;],
+  &quot;discarded_sentence_count&quot;: 3,
+  &quot;from_cache&quot;: false,
+  &quot;expires_at&quot;: &quot;2026-12-22T22:00:00+09:00&quot;
+}
+</code></pre>
+<p><code>discarded_sentence_count</code> = 버린 문장 수, <code>expires_at</code> = 캐시 만료 (수집 후 7일).</p>
+<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code>, 502 <code>EXTERNAL_CRAWL_TIMEOUT</code></p>
+<h4 id="4-4-get-chatsessions-guest-허용--제안-c">4-4 GET /chat/sessions (GUEST 허용) <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>GET /chat/sessions?limit=20&amp;cursor=</code></p>
+<p><strong>설명</strong>: 내 채팅 목록. 새로고침하거나 로그인한 뒤 게스트 때 대화를 다시 볼 수단이 v0 에 없었습니다.</p>
+<p><strong>Request</strong> (Query)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>limit</td>
+<td>Integer</td>
+<td>N</td>
+<td>1~50, 기본 20</td>
+<td>페이지 크기</td>
+</tr>
+<tr>
+<td>cursor</td>
+<td>String</td>
+<td>N</td>
+<td></td>
+<td>이전 응답의 <code>next_cursor</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong></p>
+<pre><code class="language-json">{
+  &quot;items&quot;: [
+    {
+      &quot;session_id&quot;: &quot;16fd2706-8baf-433b-82eb-8c7fada847da&quot;,
+      &quot;title&quot;: &quot;강남 A의원 울쎄라 + 쥬베룩 견적&quot;,
+      &quot;last_message_at&quot;: &quot;2026-12-15T21:58:30+09:00&quot;,
+      &quot;latest_report_id&quot;: &quot;3f2504e0-4f89-41d3-9a0c-0305e82c3301&quot;
+    }
+  ],
+  &quot;next_cursor&quot;: null
+}
+</code></pre>
+<p><code>title</code>, <code>latest_report_id</code> 는 없으면 <code>null</code>.</p>
+<p><strong>오류</strong>: 401</p>
+<h4 id="4-5-get-chatsessionssession_idmessages-guest-허용--제안-c">4-5 GET /chat/sessions/{session_id}/messages (GUEST 허용) <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>GET /chat/sessions/{session_id}/messages</code></p>
+<p><strong>설명</strong>: 채팅 메시지 다시 불러오기 (<code>turn_index</code> 오름차순).</p>
+<p><strong>Request</strong> (Path): <code>session_id</code> (String uuid, Y)</p>
+<p><strong>Response 200</strong></p>
+<pre><code class="language-json">{
+  &quot;session_id&quot;: &quot;16fd2706-8baf-433b-82eb-8c7fada847da&quot;,
+  &quot;messages&quot;: [
+    {
+      &quot;message_id&quot;: &quot;8a1d3e55-2b7c-4f90-a1e2-3c4d5e6f7a01&quot;,
+      &quot;turn_index&quot;: 1,
+      &quot;role&quot;: &quot;USER&quot;,
+      &quot;content&quot;: &quot;강남 A의원에서 울쎄라 300샷 + 쥬베룩 볼륨 140만원 견적 받았어요&quot;,
+      &quot;attachment_preview_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/chat-attachments/...?token=...&quot;,
+      &quot;report_id&quot;: null,
+      &quot;created_at&quot;: &quot;2026-12-15T21:57:10+09:00&quot;
+    },
+    {
+      &quot;message_id&quot;: &quot;8a1d3e55-2b7c-4f90-a1e2-3c4d5e6f7a02&quot;,
+      &quot;turn_index&quot;: 1,
+      &quot;role&quot;: &quot;ASSISTANT&quot;,
+      &quot;content&quot;: &quot;이 견적은 지역 평균 대비 8.5% 낮은 편입니다. ...&quot;,
+      &quot;attachment_preview_url&quot;: null,
+      &quot;report_id&quot;: &quot;3f2504e0-4f89-41d3-9a0c-0305e82c3301&quot;,
+      &quot;created_at&quot;: &quot;2026-12-15T21:58:00+09:00&quot;
+    }
+  ]
+}
+</code></pre>
+<p><code>role</code>: <code>USER</code> | <code>ASSISTANT</code>.</p>
+<p><strong>오류</strong>: 401, 404</p>
+<h4 id="4-6-get-quote-reportsreport_id-guest-허용--제안-c">4-6 GET /quote-reports/{report_id} (GUEST 허용) <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>GET /quote-reports/{report_id}</code></p>
+<p><strong>설명</strong>: 견적 리포트 다시 보기. 홈 배너의 &quot;최근 검증 견적&quot;(1-3 <code>recent_quote_summary</code>)을 눌렀을 때 씁니다.</p>
+<p><strong>Request</strong> (Path): <code>report_id</code> (String uuid, Y)</p>
+<p><strong>Response 200</strong>: 4-2 <code>ui_quote_report</code> 와 같은 모양.</p>
+<p><strong>오류</strong>: 401, 404</p>
+<hr />
+<h3 id="5-visiondiary">5. Vision&amp;Diary</h3>
+<h4 id="5-1-get-diaries">5-1 GET /diaries</h4>
+<p><strong>Method / URI</strong>: <code>GET /diaries?status=ALL|IN_RECOVERY|SETTLED&amp;limit=20&amp;cursor=</code></p>
+<p><strong>설명</strong>: 다이어리 목록. 필터 칩 카운트, 카드별 D-0/최신 썸네일(서명 URL), 완화율, 가성비 요약.</p>
+<p><strong>Request</strong> (Query)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>status</td>
+<td>String</td>
+<td>N</td>
+<td><code>ALL</code> | <code>IN_RECOVERY</code> | <code>SETTLED</code>, 기본 <code>ALL</code></td>
+<td>필터</td>
+</tr>
+<tr>
+<td>limit</td>
+<td>Integer</td>
+<td>N</td>
+<td>1~50, 기본 20</td>
+<td>페이지 크기 <span class="tag tag-chg">✏️ 변경 (D-15)</span></td>
+</tr>
+<tr>
+<td>cursor</td>
+<td>String</td>
+<td>N</td>
+<td></td>
+<td>이전 응답의 <code>next_cursor</code> <span class="tag tag-chg">✏️ 변경 (D-15)</span></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<pre><code class="language-json">{
+  &quot;counts&quot;: {&quot;ALL&quot;: 3, &quot;IN_RECOVERY&quot;: 1, &quot;SETTLED&quot;: 2},
+  &quot;items&quot;: [
+    {
+      &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+      &quot;title&quot;: &quot;울쎄라 300샷 + 쥬베룩 볼륨&quot;,
+      &quot;clinic_name&quot;: &quot;강남 A의원&quot;,
+      &quot;performed_at&quot;: &quot;2026-12-09&quot;,
+      &quot;status&quot;: &quot;IN_RECOVERY&quot;,
+      &quot;day_offset&quot;: 4,
+      &quot;thumbnails&quot;: {
+        &quot;d0_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d0.webp?token=...&quot;,
+        &quot;latest_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d1.webp?token=...&quot;
+      },
+      &quot;latest_redness_relief_percent&quot;: 60,
+      &quot;value_summary&quot;: null
+    }
+  ],
+  &quot;next_cursor&quot;: null
+}
+</code></pre>
+<p><code>value_summary</code> 는 정산 완료 시 가성비 한 줄 (예 &quot;월 22만원&quot;). 썸네일·완화율은 없으면 <code>null</code>.</p>
+<p><strong>오류</strong>: 401, 403</p>
+<h4 id="5-2-post-diaries">5-2 POST /diaries</h4>
+<p><strong>Method / URI</strong>: <code>POST /diaries</code></p>
+<p><strong>설명</strong>: 다이어리 생성. 생성과 동시에 필수 촬영 체크포인트 4개(D-0, D+1, D+4, D+28)를 만듭니다. 아래 <strong>두 형태 중 하나</strong>로 보냅니다.</p>
+<p><strong>Request A — 채팅 리포트에서 만들기</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>draft_report_id</td>
+<td>String (uuid)</td>
+<td>Y</td>
+<td>UUID</td>
+<td>4-2 <code>done</code> 의 <code>draft_report_id</code></td>
+</tr>
+<tr>
+<td>performed_at</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD</td>
+<td>시술일</td>
+</tr>
+<tr>
+<td>total_paid_cost</td>
+<td>Integer</td>
+<td>N</td>
+<td>≥ 0</td>
+<td>실제 결제액 (견적과 다를 수 있음)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Request B — 직접 입력</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>clinic_name</td>
+<td>String</td>
+<td>Y</td>
+<td>1~60자</td>
+<td>병원 이름</td>
+</tr>
+<tr>
+<td>title</td>
+<td>String</td>
+<td>N</td>
+<td>최대 80자</td>
+<td>없으면 시술명을 이어 붙여 만듦</td>
+</tr>
+<tr>
+<td>performed_at</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD</td>
+<td>시술일</td>
+</tr>
+<tr>
+<td>total_paid_cost</td>
+<td>Integer</td>
+<td>N</td>
+<td>≥ 0</td>
+<td>총 결제액</td>
+</tr>
+<tr>
+<td>procedures</td>
+<td>Array&lt;Object&gt;</td>
+<td>Y</td>
+<td>1~10개</td>
+<td>시술 항목</td>
+</tr>
+<tr>
+<td>└ name</td>
+<td>String</td>
+<td>Y</td>
+<td>1~50자</td>
+<td>시술명 (예 &quot;울쎄라&quot;)</td>
+</tr>
+<tr>
+<td>└ shot_or_volume</td>
+<td>String</td>
+<td>N</td>
+<td>최대 30자</td>
+<td>&quot;300샷&quot;</td>
+</tr>
+<tr>
+<td>└ shot_count</td>
+<td>Integer</td>
+<td>N</td>
+<td>≥ 1</td>
+<td>샷 수 (샷당 단가 계산용)</td>
+</tr>
+<tr>
+<td>└ price</td>
+<td>Integer</td>
+<td>N</td>
+<td>≥ 0</td>
+<td>항목 가격</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-13: 체크포인트 모양 확정)</span></p>
+<pre><code class="language-json">{
+  &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+  &quot;checkpoints&quot;: [
+    {&quot;checkpoint_id&quot;: &quot;e7a1c2d4-0000-4c5e-8f00-1b4e28ba0000&quot;, &quot;day_offset&quot;: 0, &quot;due_date&quot;: &quot;2026-12-09&quot;, &quot;label&quot;: &quot;D-0 시술 전 기준 촬영&quot;, &quot;completed&quot;: false},
+    {&quot;checkpoint_id&quot;: &quot;e7a1c2d4-0001-4c5e-8f00-1b4e28ba0001&quot;, &quot;day_offset&quot;: 1, &quot;due_date&quot;: &quot;2026-12-10&quot;, &quot;label&quot;: &quot;D+1 붓기 확인 촬영&quot;, &quot;completed&quot;: false},
+    {&quot;checkpoint_id&quot;: &quot;e7a1c2d4-0004-4c5e-8f00-1b4e28ba0004&quot;, &quot;day_offset&quot;: 4, &quot;due_date&quot;: &quot;2026-12-13&quot;, &quot;label&quot;: &quot;D+4 엠보싱 소실 확인 촬영일&quot;, &quot;completed&quot;: false},
+    {&quot;checkpoint_id&quot;: &quot;e7a1c2d4-0028-4c5e-8f00-1b4e28ba0028&quot;, &quot;day_offset&quot;: 28, &quot;due_date&quot;: &quot;2027-01-06&quot;, &quot;label&quot;: &quot;D+28 최종 정산 촬영&quot;, &quot;completed&quot;: false}
+  ]
+}
+</code></pre>
+<p><strong>오류</strong>: 400, 401, 403, 404 (<code>draft_report_id</code> 없음)</p>
+<h4 id="5-3-get-diariesdiary_id">5-3 GET /diaries/{diary_id}</h4>
+<p><strong>Method / URI</strong>: <code>GET /diaries/{diary_id}</code></p>
+<p><strong>설명</strong>: 예후 상세. 슬라이더 좌/우 비교 시점(D-0, D+1, D+4, D+28)을 바꿀 수 있도록 모든 체크포인트의 최신 촬영 + 일자별 Vision 판독을 줍니다. 모든 이미지 URL 은 10분 서명 URL.</p>
+<p><strong>Request</strong> (Path): <code>diary_id</code> (String uuid, Y)</p>
+<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<pre><code class="language-json">{
+  &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+  &quot;title&quot;: &quot;울쎄라 300샷 + 쥬베룩 볼륨&quot;,
+  &quot;clinic_name&quot;: &quot;강남 A의원&quot;,
+  &quot;performed_at&quot;: &quot;2026-12-09&quot;,
+  &quot;status&quot;: &quot;IN_RECOVERY&quot;,
+  &quot;day_offset&quot;: 4,
+  &quot;total_paid_cost&quot;: 1400000,
+  &quot;source_report_id&quot;: &quot;3f2504e0-4f89-41d3-9a0c-0305e82c3301&quot;,
+  &quot;procedures&quot;: [
+    {&quot;name&quot;: &quot;울쎄라&quot;, &quot;catalog_name&quot;: &quot;울쎄라&quot;, &quot;principle_code&quot;: &quot;HIFU&quot;, &quot;shot_or_volume&quot;: &quot;300샷&quot;, &quot;price&quot;: 990000},
+    {&quot;name&quot;: &quot;쥬베룩 볼륨&quot;, &quot;catalog_name&quot;: &quot;쥬베룩 볼륨&quot;, &quot;principle_code&quot;: &quot;COLLAGEN_BOOSTER&quot;, &quot;shot_or_volume&quot;: null, &quot;price&quot;: 410000}
+  ],
+  &quot;checkpoints&quot;: [
+    {
+      &quot;checkpoint_id&quot;: &quot;e7a1c2d4-0000-4c5e-8f00-1b4e28ba0000&quot;,
+      &quot;day_offset&quot;: 0,
+      &quot;due_date&quot;: &quot;2026-12-09&quot;,
+      &quot;label&quot;: &quot;D-0 시술 전 기준 촬영&quot;,
+      &quot;completed&quot;: true,
+      &quot;latest_checkup&quot;: {
+        &quot;checkup_id&quot;: &quot;d0c1e2f3-0000-4a5b-9c6d-7e8f9a0b0000&quot;,
+        &quot;checkpoint_id&quot;: &quot;e7a1c2d4-0000-4c5e-8f00-1b4e28ba0000&quot;,
+        &quot;day_offset&quot;: 0,
+        &quot;captured_at&quot;: &quot;2026-12-09T10:05:00+09:00&quot;,
+        &quot;photo_purged&quot;: false,
+        &quot;images&quot;: {
+          &quot;d0_base_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d0.webp?token=...&quot;,
+          &quot;current_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d0.webp?token=...&quot;,
+          &quot;ghost_contour_svg_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d0_contour.svg?token=...&quot;
+        },
+        &quot;vision_verdict&quot;: null
+      }
+    },
+    {
+      &quot;checkpoint_id&quot;: &quot;e7a1c2d4-0004-4c5e-8f00-1b4e28ba0004&quot;,
+      &quot;day_offset&quot;: 4,
+      &quot;due_date&quot;: &quot;2026-12-13&quot;,
+      &quot;label&quot;: &quot;D+4 엠보싱 소실 확인 촬영일&quot;,
+      &quot;completed&quot;: false,
+      &quot;latest_checkup&quot;: null
+    }
+  ],
+  &quot;settlement&quot;: null
+}
+</code></pre>
+<p>(예시는 체크포인트 4개 중 2개만 표시. <code>latest_checkup</code> 모양은 5-4 응답과 같음, <code>settlement</code> 는 정산 전 <code>null</code>, 정산 후 5-5 응답과 같음.)</p>
+<p><strong>오류</strong>: 401, 403, 404</p>
+<h4 id="5-4-post-diariesdiary_idcheckups--mock">5-4 POST /diaries/{diary_id}/checkups <span class="tag tag-mock">🤖 mock</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /diaries/{diary_id}/checkups</code> (multipart/form-data)</p>
+<p><strong>설명</strong>: 고스트 카메라(07/M07) 촬영 또는 앨범 업로드. 프론트 MediaPipe 구도 일치율 + 백엔드 Vision 판독.</p>
+<ul>
+<li>얼굴 사진 별도 동의(<code>FACE_PHOTO</code>)가 없으면 <code>403 CONSENT_REQUIRED</code> 🆕 (C, B-10).</li>
+<li>같은 <code>day_offset</code> 으로 다시 올리면 새 촬영으로 저장되고 최신 것이 대표가 됩니다.</li>
+<li><strong>구현 초기(mock)</strong>: 사진 저장은 실제로 하고, <code>vision_verdict</code> 는 고정 예시값(<code>model_version: mock-v0</code>) (A-6, D-4).</li>
+</ul>
+<p><strong>Request</strong> (Path <code>diary_id</code> + Multipart)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>image</td>
+<td>File</td>
+<td>Y</td>
+<td>JPG / PNG / WEBP, 10MB 이하</td>
+<td>경과 사진</td>
+</tr>
+<tr>
+<td>day_offset</td>
+<td>Integer</td>
+<td>Y</td>
+<td><code>0</code> | <code>1</code> | <code>4</code> | <code>28</code></td>
+<td>0 = D-0(시술 당일 시술 전), 1 = D+1, 4 = D+4, 28 = D+28</td>
+</tr>
+<tr>
+<td>alignment_meta</td>
+<td>String (JSON)</td>
+<td><code>day_offset &gt; 0</code> 이면 Y</td>
+<td>아래 3개 필드 모두 필수</td>
+<td>고스트 가이드 정렬 정보</td>
+</tr>
+<tr>
+<td>└ ghost_guide_on</td>
+<td>Boolean</td>
+<td>Y</td>
+<td></td>
+<td>고스트 가이드 사용 여부</td>
+</tr>
+<tr>
+<td>└ landmark_match_score</td>
+<td>Number</td>
+<td>Y</td>
+<td>0~1</td>
+<td>랜드마크 일치율 (예 0.92)</td>
+</tr>
+<tr>
+<td>└ yaw_diff_deg</td>
+<td>Number</td>
+<td>Y</td>
+<td>-90~90</td>
+<td>좌우 회전 차이 (예 1.8)</td>
+</tr>
+</tbody>
+</table>
+<p><code>alignment_meta</code> 예: <code>{&quot;ghost_guide_on&quot;:true,&quot;landmark_match_score&quot;:0.92,&quot;yaw_diff_deg&quot;:1.8}</code></p>
+<p><strong>Response 201</strong> <span class="tag tag-chg">✏️ 변경 (B-4, B-5)</span> · <code>checkpoint_id</code>, <code>captured_at</code>, <code>photo_purged</code>, <code>vision_verdict.model_version</code> 추가 <span class="tag tag-undoc">✏️ 변경 (미기재)</span></p>
+<pre><code class="language-json">{
+  &quot;checkup_id&quot;: &quot;d0c1e2f3-0004-4a5b-9c6d-7e8f9a0b0004&quot;,
+  &quot;checkpoint_id&quot;: &quot;e7a1c2d4-0004-4c5e-8f00-1b4e28ba0004&quot;,
+  &quot;day_offset&quot;: 4,
+  &quot;captured_at&quot;: &quot;2026-12-13T09:30:00+09:00&quot;,
+  &quot;photo_purged&quot;: false,
+  &quot;images&quot;: {
+    &quot;d0_base_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d0.webp?token=...&quot;,
+    &quot;current_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d4.webp?token=...&quot;,
+    &quot;ghost_contour_svg_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/...d0_contour.svg?token=...&quot;
+  },
+  &quot;vision_verdict&quot;: {
+    &quot;confidence&quot;: &quot;HIGH&quot;,
+    &quot;match_rate_percent&quot;: 93,
+    &quot;redness_relief_percent&quot;: 85,
+    &quot;embossing_status&quot;: &quot;양 볼 주사 자국 대부분 소실됨&quot;,
+    &quot;care_precaution&quot;: &quot;가벼운 세안·메이크업 가능, 2주간 사우나·경락 마사지 금지&quot;,
+    &quot;model_version&quot;: &quot;mock-v0&quot;
+  }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>응답 필드</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>photo_purged</td>
+<td>6-5 로 사진만 파기된 경우 true (판독 텍스트는 남음, 이미지 URL 은 null)</td>
+</tr>
+<tr>
+<td>vision_verdict.confidence</td>
+<td><code>HIGH</code> | <code>MEDIUM</code> | <code>LOW</code></td>
+</tr>
+<tr>
+<td>vision_verdict 의 수치·문장</td>
+<td>판독 불가 시 <code>null</code>. <code>vision_verdict</code> 자체도 <code>null</code> 가능</td>
+</tr>
+<tr>
+<td>care_precaution</td>
+<td>병원 안내문 기반 일반 관리 수칙. 진단/처방 표현 금지 (review.md R-2)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>오류</strong>: 400, 401, 403, 404, 409, 413, 415, 422 <code>IMAGE_QUALITY_TOO_LOW</code></p>
+<h4 id="5-5-post-diariesdiary_idsettle">5-5 POST /diaries/{diary_id}/settle</h4>
+<p><strong>Method / URI</strong>: <code>POST /diaries/{diary_id}/settle</code></p>
+<p><strong>설명</strong>: D+28 ROI 정산 + 장기 기억 반영. 다이어리를 <code>SETTLED</code> 로 바꾸고, 같은 내용을 장기 기억(<code>memory_histories</code>, <code>source: DIARY</code>)에 1건 만들거나 갱신합니다. 이미 정산된 다이어리는 <code>409 DIARY_ALREADY_SETTLED</code> 🆕 (B-10). 비용 계산은 AI 없이 산수로 합니다.</p>
+<p><strong>Request</strong> (Path <code>diary_id</code> + JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>satisfaction_score</td>
+<td>Integer</td>
+<td>Y</td>
+<td>1~5</td>
+<td>만족도</td>
+</tr>
+<tr>
+<td>expected_duration_months</td>
+<td>Integer</td>
+<td>Y</td>
+<td>1~24</td>
+<td>기대 유지 개월 (월 환산 비용 계산)</td>
+</tr>
+<tr>
+<td>actual_downtime_days</td>
+<td>Integer</td>
+<td>N</td>
+<td>0~60</td>
+<td>실제 다운타임</td>
+</tr>
+<tr>
+<td>reaction_tags</td>
+<td>Array&lt;String&gt;</td>
+<td>Y</td>
+<td>최대 10개, 각 <code>#</code> + 1~20자</td>
+<td>예 <code>[&quot;#볼패임없음&quot;,&quot;#속건조개선&quot;]</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-13: 응답 모양 확정)</span></p>
+<pre><code class="language-json">{
+  &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+  &quot;settled_at&quot;: &quot;2027-01-06T20:00:00+09:00&quot;,
+  &quot;monthly_cost&quot;: 220000,
+  &quot;cost_per_shot&quot;: 3230,
+  &quot;efficiency_summary&quot;: &quot;지난 슈링크 대비 월 비용 18% 낮음&quot;,
+  &quot;memory_synced&quot;: true,
+  &quot;history_id&quot;: &quot;f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b&quot;,
+  &quot;personal_recovery_factor&quot;: 1.15
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>응답 필드</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>monthly_cost</td>
+<td>총 결제액 ÷ 기대 유지 개월. 결제액이 없으면 <code>null</code></td>
+</tr>
+<tr>
+<td>cost_per_shot</td>
+<td>샷 수를 아는 경우만, 아니면 <code>null</code></td>
+</tr>
+<tr>
+<td>history_id</td>
+<td>장기 기억에 만들어진/갱신된 이력</td>
+</tr>
+</tbody>
+</table>
+<p><strong>오류</strong>: 400, 401, 403, 404, 409</p>
+<hr />
+<h3 id="6-mypage">6. MyPage</h3>
+<h4 id="6-1-get-usersmesettings">6-1 GET /users/me/settings</h4>
+<p><strong>Method / URI</strong>: <code>GET /users/me/settings</code></p>
+<p><strong>설명</strong>: 마이페이지(PC08/M09) 통합 조회.</p>
+<p><strong>Request</strong>: 없음</p>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-13: <code>oauth_provider</code> → <code>auth_providers</code> 배열, <code>encryption_mode</code> → <code>signed_url_ttl_seconds</code> + <code>consents</code>; A-5: <code>EMAIL</code> 추가; B-5)</span></p>
+<pre><code class="language-json">{
+  &quot;profile&quot;: {
+    &quot;user_id&quot;: &quot;7c9e6679-7425-40de-944b-e07fc1f90ae7&quot;,
+    &quot;nickname&quot;: &quot;태웅&quot;,
+    &quot;email&quot;: &quot;user@example.com&quot;,
+    &quot;profile_image_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/profiles/...webp?token=...&quot;,
+    &quot;auth_providers&quot;: [&quot;KAKAO&quot;, &quot;EMAIL&quot;]
+  },
+  &quot;skin_preferences&quot;: {
+    &quot;skin_concerns&quot;: [&quot;#탄력·처짐&quot;, &quot;#모공·결&quot;],
+    &quot;pain_sensitivity&quot;: &quot;HIGH&quot;,
+    &quot;personal_recovery_factor&quot;: 1.15,
+    &quot;total_history_count&quot;: 3
+  },
+  &quot;notifications&quot;: {
+    &quot;checkup_dday_reminder&quot;: true,
+    &quot;aicc_outbound_happycall&quot;: true,
+    &quot;cooltime_ready_alert&quot;: false
+  },
+  &quot;privacy_status&quot;: {
+    &quot;stored_face_photo_count&quot;: 6,
+    &quot;signed_url_ttl_seconds&quot;: 600,
+    &quot;consents&quot;: [
+      {&quot;consent_type&quot;: &quot;SENSITIVE_HEALTH&quot;, &quot;policy_version&quot;: &quot;2026-12&quot;, &quot;granted&quot;: true, &quot;recorded_at&quot;: &quot;2026-12-01T10:00:00+09:00&quot;},
+      {&quot;consent_type&quot;: &quot;FACE_PHOTO&quot;, &quot;policy_version&quot;: &quot;2026-12&quot;, &quot;granted&quot;: true, &quot;recorded_at&quot;: &quot;2026-12-09T09:55:00+09:00&quot;}
+    ]
+  }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>응답 필드</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>profile.email</td>
+<td>카카오에서 이메일 동의를 안 하면 <code>null</code></td>
+</tr>
+<tr>
+<td>profile.auth_providers</td>
+<td>연결된 로그인 수단: <code>KAKAO</code> | <code>GOOGLE</code> | <code>EMAIL</code> (여러 개 가능)</td>
+</tr>
+<tr>
+<td>skin_preferences.pain_sensitivity</td>
+<td><code>LOW</code> | <code>MEDIUM</code> | <code>HIGH</code> | null</td>
+</tr>
+<tr>
+<td>privacy_status.signed_url_ttl_seconds</td>
+<td>항상 600</td>
+</tr>
+</tbody>
+</table>
+<p><strong>오류</strong>: 401, 403</p>
+<h4 id="6-2-patch-usersmeprofile--변경-b-9-d-11">6-2 PATCH /users/me/profile <span class="tag tag-chg">✏️ 변경 (B-9, D-11)</span></h4>
+<p><strong>Method / URI</strong>: <code>PATCH /users/me/profile</code> (multipart/form-data)</p>
+<p><strong>설명</strong>: 프로필 수정 — <strong>닉네임·이미지만</strong>. 이메일은 여기서 바꾸지 않습니다. 로그인 이메일은 Supabase Auth 소유라서 프론트가 <code>supabase.auth.updateUser({ email })</code> 를 부르고, 새 주소로 온 확인 메일을 눌러야 바뀝니다.</p>
+<p><strong>Request</strong> (Multipart)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nickname</td>
+<td>String</td>
+<td>N</td>
+<td>1~20자</td>
+<td>닉네임</td>
+</tr>
+<tr>
+<td><s>email</s></td>
+<td></td>
+<td></td>
+<td></td>
+<td><span class="tag tag-del">🗑️ 삭제 (B-9)</span></td>
+</tr>
+<tr>
+<td>profile_image</td>
+<td>File</td>
+<td>N</td>
+<td>JPG / PNG / WEBP, 5MB 이하</td>
+<td>새 프로필 이미지</td>
+</tr>
+<tr>
+<td>reset_default_image</td>
+<td>Boolean</td>
+<td>N</td>
+<td>기본 false</td>
+<td>기본 이미지로 되돌리기</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> (<code>email</code> 은 읽기 전용으로 돌려줌)</p>
+<pre><code class="language-json">{
+  &quot;nickname&quot;: &quot;태웅&quot;,
+  &quot;email&quot;: &quot;user@example.com&quot;,
+  &quot;profile_image_url&quot;: &quot;https://{project}.supabase.co/storage/v1/object/sign/profiles/...webp?token=...&quot;
+}
+</code></pre>
+<p><strong>오류</strong>: 400, 401, 403, 413, 415</p>
+<h4 id="6-3-patch-usersmepreferences">6-3 PATCH /users/me/preferences</h4>
+<p><strong>Method / URI</strong>: <code>PATCH /users/me/preferences</code> (부분 수정)</p>
+<p><strong>설명</strong>: 피부 성향 + 알림 토글. 보낸 필드만 바꿉니다 (최소 1개 필드).</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>skin_concerns</td>
+<td>Array&lt;String&gt;</td>
+<td>N</td>
+<td>최대 3개, 중복 불가, 각 <code>#</code> + 1~20자</td>
+<td>피부 고민</td>
+</tr>
+<tr>
+<td>pain_sensitivity</td>
+<td>String</td>
+<td>N</td>
+<td><code>LOW</code> | <code>MEDIUM</code> | <code>HIGH</code></td>
+<td>통증 민감도</td>
+</tr>
+<tr>
+<td>notifications</td>
+<td>Object</td>
+<td>N</td>
+<td>최소 1개 필드</td>
+<td>알림 토글</td>
+</tr>
+<tr>
+<td>└ checkup_dday_reminder</td>
+<td>Boolean</td>
+<td>N</td>
+<td></td>
+<td>촬영일 알림</td>
+</tr>
+<tr>
+<td>└ aicc_outbound_happycall</td>
+<td>Boolean</td>
+<td>N</td>
+<td></td>
+<td>AICC 해피콜</td>
+</tr>
+<tr>
+<td>└ cooltime_ready_alert</td>
+<td>Boolean</td>
+<td>N</td>
+<td></td>
+<td>쿨타임 종료 알림</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-json">{&quot;pain_sensitivity&quot;: &quot;HIGH&quot;, &quot;notifications&quot;: {&quot;cooltime_ready_alert&quot;: true}}
+</code></pre>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-13: <code>{&quot;updated&quot;: true}</code> → 수정 후 전체 값)</span></p>
+<pre><code class="language-json">{
+  &quot;skin_preferences&quot;: {
+    &quot;skin_concerns&quot;: [&quot;#탄력·처짐&quot;, &quot;#모공·결&quot;],
+    &quot;pain_sensitivity&quot;: &quot;HIGH&quot;,
+    &quot;personal_recovery_factor&quot;: 1.15,
+    &quot;total_history_count&quot;: 3
+  },
+  &quot;notifications&quot;: {
+    &quot;checkup_dday_reminder&quot;: true,
+    &quot;aicc_outbound_happycall&quot;: true,
+    &quot;cooltime_ready_alert&quot;: true
+  },
+  &quot;updated_at&quot;: &quot;2026-12-15T22:05:00+09:00&quot;
+}
+</code></pre>
+<p><strong>오류</strong>: 400, 401, 403</p>
+<h4 id="6-4-get-usersmeexport--변경-b-13-d-16">6-4 GET /users/me/export <span class="tag tag-chg">✏️ 변경 (B-13, D-16)</span></h4>
+<p><strong>Method / URI</strong>: <code>GET /users/me/export?format=json|pdf</code></p>
+<p><strong>설명</strong>: 전체 기록 내보내기. <strong>텍스트 기록만</strong>(이력, 반응 태그, 정산 결과, 일정) 내보내고 얼굴 사진은 넣지 않습니다 (용량/유출 위험). <code>pdf</code> 는 1차 구현 범위 밖이라 당분간 <code>501 NOT_IMPLEMENTED</code>. 응답은 파일(<code>Content-Disposition: attachment</code>).</p>
+<p><strong>Request</strong> (Query)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>format</td>
+<td>String</td>
+<td>N</td>
+<td><code>json</code> | <code>pdf</code>, 기본 <code>json</code></td>
+<td>파일 형식</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> (<code>format=json</code>) — 항목 모양은 다른 API 와 같음</p>
+<pre><code class="language-jsonc">{
+  &quot;exported_at&quot;: &quot;2026-12-15T22:10:00+09:00&quot;,
+  &quot;user_id&quot;: &quot;7c9e6679-7425-40de-944b-e07fc1f90ae7&quot;,
+  &quot;skin_preferences&quot;: { /* 6-1 skin_preferences 와 같음 */ },
+  &quot;histories&quot;: [ /* 2-2 histories 항목과 같음 */ ],
+  &quot;diaries&quot;: [ /* 5-3 응답과 같음. 이미지 URL 필드는 모두 null */ ],
+  &quot;schedules&quot;: [ /* 3-3 응답과 같음 */ ]
+}
+</code></pre>
+<p><strong>오류</strong>: 401, 403, 501</p>
+<h4 id="6-5-delete-usersmephotos">6-5 DELETE /users/me/photos</h4>
+<p><strong>Method / URI</strong>: <code>DELETE /users/me/photos</code></p>
+<p><strong>설명</strong>: 얼굴 사진만 일괄 영구 파기. 텍스트 기록(판독 결과 포함)은 보존합니다. DELETE + body 는 v0 그대로 유지 (D-14).</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>confirm_purge</td>
+<td>Boolean</td>
+<td>Y</td>
+<td><code>true</code> 만 허용</td>
+<td>확인</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong></p>
+<pre><code class="language-json">{&quot;purged_photo_count&quot;: 6, &quot;preserved_history_count&quot;: 3}
+</code></pre>
+<p><strong>오류</strong>: 400, 401, 403</p>
+<h4 id="6-6-delete-usersme">6-6 DELETE /users/me</h4>
+<p><strong>Method / URI</strong>: <code>DELETE /users/me</code></p>
+<p><strong>설명</strong>: 회원 탈퇴 + 전 데이터 즉시 파기. 순서: ① Storage 의 <code>{user_id}/</code> 파일 전부 삭제 ② (카카오) 연결 끊기 API 호출 ③ Supabase Admin API 로 사용자 삭제 → DB 는 <code>on delete cascade</code> 로 한 번에 정리. 성공하면 프론트는 즉시 <code>signOut()</code> 합니다.</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>confirm_text</td>
+<td>String</td>
+<td>Y</td>
+<td><code>&quot;영구탈퇴&quot;</code> 만 허용</td>
+<td>확인 문구</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 설명만 있었고 v1 에서 모양 확정)</span></p>
+<pre><code class="language-json">{&quot;deleted&quot;: true, &quot;deleted_file_count&quot;: 8, &quot;unlinked_providers&quot;: [&quot;KAKAO&quot;]}
+</code></pre>
+<p><strong>오류</strong>: 400, 401, 403</p>
+<h4 id="6-7-get-usersmeconsents-guest-허용--제안-c">6-7 GET /users/me/consents (GUEST 허용) <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>GET /users/me/consents</code></p>
+<p><strong>설명</strong>: 내 동의 현황 (유형별 최신 상태). 얼굴 사진·건강 정보 별도 동의를 받고 기록할 곳이 v0 에 없었습니다 (review.md R-1).</p>
+<p><strong>Request</strong>: 없음</p>
+<p><strong>Response 200</strong></p>
+<pre><code class="language-json">{
+  &quot;items&quot;: [
+    {&quot;consent_type&quot;: &quot;TERMS&quot;, &quot;policy_version&quot;: &quot;2026-12&quot;, &quot;granted&quot;: true, &quot;recorded_at&quot;: &quot;2026-12-01T10:00:00+09:00&quot;},
+    {&quot;consent_type&quot;: &quot;SENSITIVE_HEALTH&quot;, &quot;policy_version&quot;: &quot;2026-12&quot;, &quot;granted&quot;: true, &quot;recorded_at&quot;: &quot;2026-12-01T10:00:00+09:00&quot;}
+  ]
+}
+</code></pre>
+<p><code>consent_type</code>: <code>TERMS</code> | <code>PRIVACY</code> | <code>SENSITIVE_HEALTH</code> | <code>FACE_PHOTO</code> | <code>AICC_CONTACT</code> | <code>MARKETING</code></p>
+<p><strong>오류</strong>: 401</p>
+<h4 id="6-8-post-usersmeconsents-guest-허용--제안-c">6-8 POST /users/me/consents (GUEST 허용) <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /users/me/consents</code></p>
+<p><strong>설명</strong>: 동의/철회 기록. 기록은 지우거나 고치지 않고 계속 쌓습니다. 철회도 <code>granted: false</code> 로 새로 추가합니다.</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>consent_type</td>
+<td>String</td>
+<td>Y</td>
+<td>위 6개 값 중 하나</td>
+<td>동의 유형</td>
+</tr>
+<tr>
+<td>policy_version</td>
+<td>String</td>
+<td>Y</td>
+<td>1~20자</td>
+<td>동의한 약관/방침 버전 (예 &quot;2026-12&quot;)</td>
+</tr>
+<tr>
+<td>granted</td>
+<td>Boolean</td>
+<td>Y</td>
+<td></td>
+<td>동의 true / 철회 false</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 201</strong></p>
+<pre><code class="language-json">{&quot;consent_type&quot;: &quot;FACE_PHOTO&quot;, &quot;policy_version&quot;: &quot;2026-12&quot;, &quot;granted&quot;: true, &quot;recorded_at&quot;: &quot;2026-12-09T09:55:00+09:00&quot;}
+</code></pre>
+<p><strong>오류</strong>: 400, 401</p>
+<h4 id="6-9-get-notifications--제안-c">6-9 GET /notifications <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>GET /notifications?limit=20&amp;cursor=</code></p>
+<p><strong>설명</strong>: 알림 목록. 1-3 의 <code>unread_notification_count</code> 는 있는데 알림을 볼 API 가 v0 에 없었습니다.</p>
+<p><strong>Request</strong> (Query): <code>limit</code> (Integer, N, 1~50, 기본 20), <code>cursor</code> (String, N)</p>
+<p><strong>Response 200</strong></p>
+<pre><code class="language-json">{
+  &quot;items&quot;: [
+    {
+      &quot;notification_id&quot;: &quot;b7c8d9e0-1f2a-4b3c-8d4e-5f6a7b8c9d01&quot;,
+      &quot;kind&quot;: &quot;CHECKUP_DUE&quot;,
+      &quot;title&quot;: &quot;오늘은 D+4 촬영일이에요&quot;,
+      &quot;body&quot;: &quot;엠보싱 소실 확인 촬영을 해 주세요.&quot;,
+      &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+      &quot;read&quot;: false,
+      &quot;created_at&quot;: &quot;2026-12-13T09:00:00+09:00&quot;
+    }
+  ],
+  &quot;unread_count&quot;: 1,
+  &quot;next_cursor&quot;: null
+}
+</code></pre>
+<p><code>kind</code>: <code>CHECKUP_DUE</code> | <code>COOLTIME_READY</code> | <code>AICC_REPLY</code> | <code>SYSTEM</code>. <code>body</code>, <code>diary_id</code> 는 없으면 <code>null</code>.</p>
+<p><strong>오류</strong>: 401, 403</p>
+<h4 id="6-10-post-notificationsread--제안-c">6-10 POST /notifications/read <span class="tag tag-new">🆕 제안 (C)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /notifications/read</code></p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>notification_ids</td>
+<td>Array&lt;String (uuid)&gt;</td>
+<td>N</td>
+<td>최대 100개</td>
+<td>비우면 전부 읽음 처리</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 204</strong> (본문 없음)</p>
+<p><strong>오류</strong>: 401, 403</p>
+<hr />
+<h3 id="7-aicc">7. AICC</h3>
+<h4 id="7-1-post-aiccoutbound-trigger--mock--변경-b-12">7-1 POST /aicc/outbound-trigger <span class="tag tag-mock">🤖 mock</span> <span class="tag tag-chg">✏️ 변경 (B-12)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /aicc/outbound-trigger</code> · 인증: <code>X-Service-Secret</code> (크론/관리자 전용)</p>
+<p><strong>설명</strong>: 매일 Cron 또는 관리자가 호출. <code>aicc_outbound_happycall = true</code> 이고 <code>AICC_CONTACT</code> 동의가 있는 회복 중 회원에게 맞춤 안부 메시지를 보냅니다. 같은 (다이어리, day_offset) 에는 하루 한 번만 보냅니다 (중복 방지).
+<strong>구현 초기(mock)</strong>: 실제 발송 없이 <code>aicc_logs</code> 에 기록만 하고 <code>status: DRY_RUN</code> 처럼 동작 (A-6). 무엇으로 보낼지(전화/문자/알림톡)는 미정 (review.md Q-1).</p>
+<p><strong>Request</strong> (JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>base_date</td>
+<td>String (date)</td>
+<td>Y</td>
+<td>YYYY-MM-DD</td>
+<td>기준일 (예 &quot;2026-12-15&quot;)</td>
+</tr>
+<tr>
+<td>target_offsets</td>
+<td>Array&lt;Integer&gt;</td>
+<td>N</td>
+<td>각 <code>1</code> | <code>3</code> | <code>7</code>, 중복 불가, 기본 <code>[1,3,7]</code></td>
+<td>대상 경과일</td>
+</tr>
+<tr>
+<td>dry_run</td>
+<td>Boolean</td>
+<td>N</td>
+<td>기본 false</td>
+<td>true 면 발송하지 않고 대상만 계산</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Response 200</strong> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 는 &quot;대상 건수 + 메시지 로그&quot; 설명만 있었고 v1 에서 모양 확정)</span></p>
+<pre><code class="language-json">{
+  &quot;base_date&quot;: &quot;2026-12-15&quot;,
+  &quot;target_count&quot;: 2,
+  &quot;sent_count&quot;: 1,
+  &quot;logs&quot;: [
+    {&quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;, &quot;day_offset&quot;: 7, &quot;status&quot;: &quot;SENT&quot;, &quot;message&quot;: &quot;태웅님, 울쎄라 시술 7일째예요. 붓기는 좀 어떠세요?&quot;},
+    {&quot;diary_id&quot;: &quot;2c5f39cb-3fb2-42e3-994f-1127e4ddb538&quot;, &quot;day_offset&quot;: 3, &quot;status&quot;: &quot;SKIPPED_NO_CONSENT&quot;}
+  ]
+}
+</code></pre>
+<p><code>status</code>: <code>SENT</code> | <code>DRY_RUN</code> | <code>SKIPPED_ALREADY_SENT</code> | <code>SKIPPED_NO_CONSENT</code></p>
+<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code></p>
+<h4 id="7-2-post-aiccinbound-webhook--mock--변경-b-12-d-9">7-2 POST /aicc/inbound-webhook <span class="tag tag-mock">🤖 mock</span> <span class="tag tag-chg">✏️ 변경 (B-12, D-9)</span></h4>
+<p><strong>Method / URI</strong>: <code>POST /aicc/inbound-webhook</code> (AICC 업체 → 우리 서버)</p>
+<p><strong>설명</strong>: 환자 답장 분류(Triage) + 병원 에스컬레이션.</p>
+<ul>
+<li><strong>인증</strong>: Bearer 토큰 대신 서명 헤더를 씁니다. <code>X-Webhook-Signature = hex(HMAC-SHA256(secret, &quot;{X-Webhook-Timestamp}.{raw body}&quot;))</code>. 타임스탬프가 5분보다 오래됐거나 서명이 다르면 <code>403 FORBIDDEN</code>. 같은 <code>external_message_id</code> 는 한 번만 처리합니다(멱등).</li>
+<li><strong>안전 규칙</strong>: 레드 플래그(수포, 고열, 심한 통증 등)가 하나라도 있으면 AI 자동 답변을 막고 에스컬레이션. 분류가 애매하면 안전한 쪽(에스컬레이션)으로 보냅니다.</li>
+<li><strong>구현 초기(mock)</strong>: 키워드 목록 일치만으로 분류합니다 (LLM 없음).</li>
+</ul>
+<p><strong>Request</strong> (Header + JSON)</p>
+<table>
+<thead>
+<tr>
+<th>필드명</th>
+<th>타입</th>
+<th>필수</th>
+<th>제약조건</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>X-Webhook-Signature (header)</td>
+<td>String</td>
+<td>Y</td>
+<td>hex HMAC-SHA256</td>
+<td>서명 <span class="tag tag-chg">✏️ 변경 (B-12)</span></td>
+</tr>
+<tr>
+<td>X-Webhook-Timestamp (header)</td>
+<td>Integer</td>
+<td>Y</td>
+<td>Unix 초, 5분 이내</td>
+<td>재전송 공격 방지 <span class="tag tag-chg">✏️ 변경 (B-12)</span></td>
+</tr>
+<tr>
+<td>external_message_id</td>
+<td>String</td>
+<td>Y</td>
+<td>1~100자</td>
+<td>AICC 업체의 메시지 id (중복 방지) <span class="tag tag-chg">✏️ 변경 (B-13)</span></td>
+</tr>
+<tr>
+<td>diary_id</td>
+<td>String (uuid)</td>
+<td>Y</td>
+<td>UUID</td>
+<td>대상 다이어리</td>
+</tr>
+<tr>
+<td>patient_message</td>
+<td>String</td>
+<td>Y</td>
+<td>1~2000자</td>
+<td>환자 답장 원문 (서버 로그에 남기지 않음)</td>
+</tr>
+<tr>
+<td>received_at</td>
+<td>String (date-time)</td>
+<td>N</td>
+<td>ISO 8601</td>
+<td>업체가 받은 시각 <span class="tag tag-chg">✏️ 변경 (B-13)</span></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-json">{
+  &quot;external_message_id&quot;: &quot;aicc-msg-20261210-0001&quot;,
+  &quot;diary_id&quot;: &quot;1b4e28ba-2fa1-11d2-883f-0016d3cca427&quot;,
+  &quot;patient_message&quot;: &quot;어제 시술받은 부위에 물집(수포)이 올라오고 너무 화끈거려요.&quot;,
+  &quot;received_at&quot;: &quot;2026-12-10T08:12:00+09:00&quot;
+}
+</code></pre>
+<p><strong>Response 200</strong> <span class="tag tag-chg">✏️ 변경 (B-4: <code>ticket_id</code> UUID)</span></p>
+<pre><code class="language-json">{
+  &quot;triage_status&quot;: &quot;CRITICAL_ESCALATION&quot;,
+  &quot;detected_red_flags&quot;: [&quot;물집(수포)&quot;, &quot;화끈거림&quot;],
+  &quot;ai_auto_reply_allowed&quot;: false,
+  &quot;patient_reply&quot;: &quot;말씀해주신 수포 증상은 의료진 확인이 필요합니다. AI 자동 안내를 중단하고 시술 병원 전담 데스크로 증상 요약을 즉시 전달했습니다.&quot;,
+  &quot;escalation_ticket&quot;: {
+    &quot;ticket_id&quot;: &quot;4d6e8f0a-2b4c-4e6f-8a0b-2c4e6f8a0b1c&quot;,
+    &quot;clinic_name&quot;: &quot;강남 A의원&quot;,
+    &quot;priority&quot;: &quot;URGENT&quot;
+  }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>응답 필드</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>triage_status</td>
+<td><code>NORMAL</code> | <code>WATCH</code> | <code>CRITICAL_ESCALATION</code> <span class="tag tag-undoc">✏️ 변경 (미기재: v0 예시는 <code>CRITICAL_ESCALATION</code> 만)</span></td>
+</tr>
+<tr>
+<td>escalation_ticket</td>
+<td>에스컬레이션이 없으면 <code>null</code></td>
+</tr>
+<tr>
+<td>escalation_ticket.priority</td>
+<td><code>URGENT</code> | <code>HIGH</code> | <code>NORMAL</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>오류</strong>: 400, 403 <code>FORBIDDEN</code>, 404</p>
+<hr />
+<h2 id="부록-spec-changesmd-에-아직-없는-변경">부록: spec-changes.md 에 아직 없는 변경</h2>
+<p>openapi.yaml 에는 반영돼 있지만 <a href="https://github.com/taewoong-yeo/afterderma/blob/main/docs/api/spec-changes.md">spec-changes.md</a> 에 항목이 없는 것들입니다 (본문에 &quot;<span class="tag tag-undoc">✏️ 변경 (미기재)</span>&quot; 로 표시). 대부분 v0 가 말로만 설명한 응답을 모양으로 확정한 것이고, 동작을 바꾼 것은 ★ 표시입니다.</p>
+<table>
+<thead>
+<tr>
+<th>API</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2-1</td>
+<td>★ POST 응답이 장기 기억 전체(<code>histories</code> 포함)를 돌려줌. 이력에 <code>source: MANUAL | DIARY</code>, <code>diary_status</code>, <code>catalog_name</code></td>
+</tr>
+<tr>
+<td>3-1</td>
+<td><code>checkup_markers</code> 에 <code>checkpoint_id</code>, <code>day_offset</code> 추가. <code>to</code> 는 <code>from</code> 부터 최대 62일</td>
+</tr>
+<tr>
+<td>4-1</td>
+<td>응답에 <code>expires_at</code> 추가 (의미 설명 없음)</td>
+</tr>
+<tr>
+<td>4-2</td>
+<td>★ 층별 시술 깊이 <code>depth: &quot;4.5mm&quot;</code>(문자열) → <code>depth_mm: 4.5</code>(숫자). 리포트에 <code>session_id</code>, <code>created_at</code>, <code>downtime_conflicts[].schedule_id</code> 추가. <code>agent_status.step</code>, <code>price_analysis.verdict</code>(<code>CHEAP</code>/<code>REASONABLE</code>/<code>EXPENSIVE</code>/<code>UNKNOWN</code>), <code>risk_level</code>(<code>SAFE</code>/<code>CAUTION</code>/<code>HIGH_RISK</code>) 값 목록 확정</td>
+</tr>
+<tr>
+<td>4-3</td>
+<td>요청에 <code>force_refresh</code> 추가. 응답 모양 확정 (<code>clinic_id</code>, <code>discarded_sentence_count</code>, <code>from_cache</code>, <code>expires_at</code>)</td>
+</tr>
+<tr>
+<td>5-1, 5-3</td>
+<td>응답 모양 확정. 5-1 에 <code>limit</code>/<code>cursor</code> (decisions.md D-15)</td>
+</tr>
+<tr>
+<td>5-4</td>
+<td>응답에 <code>checkpoint_id</code>, <code>captured_at</code>, <code>photo_purged</code>, <code>vision_verdict.model_version</code> 추가. 409 응답 추가 (조건 설명 없음)</td>
+</tr>
+<tr>
+<td>6-6</td>
+<td>응답 모양 확정 (<code>deleted</code>, <code>deleted_file_count</code>, <code>unlinked_providers</code>)</td>
+</tr>
+<tr>
+<td>7-1</td>
+<td>응답 모양 확정 (<code>target_count</code>, <code>sent_count</code>, <code>logs[].status</code>). <code>AICC_CONTACT</code> 동의 조건 추가</td>
+</tr>
+<tr>
+<td>7-2</td>
+<td><code>triage_status</code> 값 목록 확정 (<code>NORMAL</code>/<code>WATCH</code>/<code>CRITICAL_ESCALATION</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>openapi.yaml 안에서 확인이 필요한 점</p>
+<ul>
+<li>3-5 <code>PATCH /schedules/{schedule_id}</code>: 설명은 &quot;부분 수정&quot; 인데 스키마는 <code>title</code>, <code>event_date</code>, <code>importance</code> 가 필수입니다.</li>
+<li><code>INTERNAL_ERROR</code>, <code>AI_UNAVAILABLE</code>: 오류 코드는 있지만 어느 API 가 어떤 HTTP 상태로 돌려주는지 정의가 없습니다.</li>
+<li>5-4 경과 사진 업로드: review.md R-6 은 요청 한도(게스트 10회/시간, 회원 30회/시간)를 제안하지만 openapi.yaml 에는 <code>x-rate-limit</code> 과 429 응답이 없습니다.</li>
+<li>openapi.yaml 첫 설명은 게스트 허용 API 를 &quot;채팅, <code>/auth/me</code>&quot; 라고 적었지만, 실제로는 동의 API(6-7, 6-8)도 <code>x-guest-allowed: true</code> 입니다 (decisions.md D-1 과는 일치).</li>
+</ul>
+
+<footer>docs/api/spec-v1.md 에서 생성한 단일 파일입니다. 외부 리소스를 불러오지 않습니다. 기준 문서는 openapi.yaml 입니다.</footer>
+</main></body></html>
