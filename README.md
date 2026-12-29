@@ -190,6 +190,8 @@ Supabase 무료 플랜에서 **자체 SMTP 를 연결하지 않으면 메일 템
 
 ## 4. 배포 (Vercel)
 
-- Vercel 에서 이 저장소를 Import > **Root Directory: `frontend`** (Framework: Vite 자동 인식)
-- Environment Variables 에 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL`(배포된 백엔드 주소) 입력
-- 배포 주소를 Supabase Redirect URLs, Google OAuth origins, 카카오 앱 대표 도메인, 백엔드 `CORS_ORIGINS` 에 추가
+**[docs/deploy-vercel.md](docs/deploy-vercel.md)** 에 클릭 순서대로 정리해 두었습니다. 요약:
+
+- 같은 저장소를 Vercel 에 두 번 Import: **Root Directory `backend`** (FastAPI) 와 **`frontend`** (Vite)
+- 백엔드 환경 변수: `SUPABASE_URL`, `CORS_ORIGINS`(프론트 주소) / 프론트 환경 변수: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL`(백엔드 주소)
+- 프론트 주소를 Supabase Site URL·Redirect URLs 에 추가. Google/카카오 Redirect URI 는 Supabase Callback URL 그대로 (변경 없음)

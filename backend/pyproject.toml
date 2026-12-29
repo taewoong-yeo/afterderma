@@ -13,6 +13,10 @@ dependencies = [
 [tool.uv]
 package = false
 
+# Vercel(Python 런타임)이 찾을 FastAPI 앱 위치: app/main.py 의 app
+[tool.vercel]
+entrypoint = "app.main:app"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
