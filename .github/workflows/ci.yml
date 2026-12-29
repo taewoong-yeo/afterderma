@@ -61,4 +61,4 @@ jobs:
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           -v ON_ERROR_STOP=1 -f supabase/tests/rls_smoke.sql
       - name: Lint database functions
-        run: supabase db lint --fail-on error
+        run: supabase db lint --schema public --fail-on error
