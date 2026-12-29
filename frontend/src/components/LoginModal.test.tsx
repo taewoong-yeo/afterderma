@@ -12,10 +12,16 @@ function renderModal(auth: AuthState, onClose = vi.fn()) {
   return { onClose }
 }
 
-// 게스트 전환까지 확인하려고, enterGuest 가 실제로 상태를 바꾸는 작은 Provider.
+// 게스트 전환까지 확인하려고, enterGuest(익명 로그인)가 실제로 상태를 바꾸는 작은 Provider.
 function StatefulAuth({ base }: { base: AuthState }) {
   const [isGuest, setIsGuest] = useState(false)
-  const value = { ...base, isGuest, enterGuest: () => setIsGuest(true) }
+  const value: AuthState = {
+    ...base,
+    isGuest,
+    status: isGuest ? 'signedIn' : 'signedOut',
+    accessToken: isGuest ? 'guest-token' : null,
+    enterGuest: async () => setIsGuest(true),
+  }
   return (
     <AuthContext.Provider value={value}>
       <App />
@@ -35,7 +41,7 @@ describe('LoginModal', () => {
     expect(screen.queryByRole('button', { name: /휴대 전화/ })).not.toBeInTheDocument()
   })
 
-  it('닫기(X)를 누르면 게스트 모드가 되고, 헤더의 로그인으로 다시 열 수 있다', async () => {
+  it('닫기(X)를 누르면 익명 로그인(게스트)이 되고, 헤더의 로그인으로 다시 열 수 있다', async () => {
     const user = userEvent.setup()
     render(<StatefulAuth base={fakeAuth()} />)
 
@@ -44,9 +50,13 @@ describe('LoginModal', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText(/게스트 모드/)).toBeInTheDocument()
+    expect(screen.getByText('게스트')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '로그인' }))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+    // 이미 게스트라서 닫기 버튼은 그냥 "닫기"
+    await user.click(screen.getByRole('button', { name: '닫기' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('Google, 카카오 버튼은 각 provider 로 OAuth 를 시작한다', async () => {

@@ -1,8 +1,17 @@
 import { expect, test } from '@playwright/test'
+import { fakeSession, mockApi, shot } from './helpers'
 
-const shot = (name: string, project: string) => `../docs/screenshots/${name}-${project}.png`
-
-test('첫 진입 시 로그인 모달이 뜨고, 닫으면 게스트 모드', async ({ page }, info) => {
+test('첫 진입 시 로그인 모달이 뜨고, 닫으면 익명 로그인(게스트)', async ({ page }, info) => {
+  let anonymousSignups = 0
+  // signInAnonymously() = POST /auth/v1/signup (이메일 없이). 세션을 돌려준다.
+  await page.route('**/auth/v1/signup**', (route) => {
+    anonymousSignups += 1
+    return route.fulfill({ json: fakeSession(true) })
+  })
+  await mockApi(page, {
+    'GET /auth/me': () => ({ user_id: 'u', user_type: 'GUEST', nickname: null, profile_image_url: null, is_onboarded: false,
+      unread_notification_count: 0, active_diary_banner: null, recent_quote_summary: null }),
+  })
   await page.goto('/')
   await page.evaluate(() => document.fonts.ready)
   const dialog = page.getByRole('dialog', { name: '로그인 또는 회원가입' })
@@ -12,14 +21,15 @@ test('첫 진입 시 로그인 모달이 뜨고, 닫으면 게스트 모드', as
 
   await page.getByRole('button', { name: '닫고 게스트로 둘러보기' }).click()
   await expect(dialog).toBeHidden()
-  await page.getByRole('textbox', { name: '상담 내용 입력' }).fill('요즘 볼이 붉어요')
-  await page.getByRole('button', { name: /입력/ }).click()
   await expect(page.getByText(/게스트 모드/)).toBeVisible()
+  expect(anonymousSignups).toBe(1)
   await page.screenshot({ path: shot('guest-mode', info.project.name), animations: 'disabled' })
 
+  // 익명 세션은 브라우저에 남으므로 새로고침해도 같은 게스트로 이어진다 (모달이 다시 뜨지 않음)
   await page.reload()
-  await expect(dialog).toBeVisible()
-  await expect(page.getByText('요즘 볼이 붉어요')).toHaveCount(0)
+  await expect(page.getByText('게스트', { exact: true })).toBeVisible()
+  await expect(dialog).toBeHidden()
+  expect(anonymousSignups).toBe(1)
 })
 
 test.beforeEach(async ({ page }) => {

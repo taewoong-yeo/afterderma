@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +8,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     supabase_url: str = ""
+    # 공개 키 (sb_publishable_... 또는 레거시 anon key). 사용자 토큰으로 DB 를 부를 때 apikey 헤더로 보낸다.
+    # 브라우저에 노출돼도 되는 값이라 비밀이 아니다.
+    supabase_publishable_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"),
+    )
+    # 비밀 키 (sb_secret_... 또는 레거시 service_role key). RLS 를 우회하므로 절대 커밋하지 않는다.
+    # 사진 업로드(Storage), Vision 판독 저장처럼 "서버만 쓰는" 곳에서만 쓴다.
+    supabase_secret_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"),
+    )
     # 레거시 HS256 대칭키. 새 프로젝트(비대칭 서명키)에서는 비워 둔다.
     supabase_jwt_secret: str = ""
     jwt_audience: str = "authenticated"
@@ -15,6 +28,8 @@ class Settings(BaseSettings):
     # (선택) 정규식으로 허용할 출처. Vercel 미리보기 배포 주소처럼 매번 바뀌는 주소용.
     # 예: ^https://afterderma-[a-z0-9-]+-myteam\.vercel\.app$
     cors_origin_regex: str = ""
+    # 채팅 mock 이 글자 조각 사이에 쉬는 시간(ms). 스트리밍처럼 보이게 하려는 것. 테스트에서는 0.
+    chat_stream_delay_ms: int = 25
 
     @property
     def issuer(self) -> str:

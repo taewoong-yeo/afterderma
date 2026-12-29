@@ -11,6 +11,10 @@ const BY_CODE: Record<string, string> = {
   email_address_invalid: '이메일 주소를 다시 확인해 주세요.',
   validation_failed: '입력한 내용을 다시 확인해 주세요.',
   signup_disabled: '지금은 새 가입을 받지 않고 있어요.',
+  anonymous_provider_disabled: '게스트 둘러보기가 아직 열려 있지 않아요. 로그인 후 이용해 주세요.',
+  manual_linking_disabled: '계정 연결이 아직 열려 있지 않아요. 로그인으로 다시 시도해 주세요.',
+  identity_already_exists: '이미 다른 계정에 연결된 로그인이에요. 그 계정으로 로그인해 주세요.',
+  email_exists: '이미 가입된 이메일이에요. 그 이메일로 로그인 링크를 받아 주세요.',
 }
 
 export const NOT_CONFIGURED = '로그인 서버 설정이 아직 끝나지 않았어요. (Supabase 환경 변수 확인)'

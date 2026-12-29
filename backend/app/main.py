@@ -1,15 +1,18 @@
-from typing import Annotated, Any
-
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
-from app.auth import current_claims
+from app import errors
 from app.config import get_settings
+from app.routers import diaries, me
 
-app = FastAPI(title="AfterDerma API")
+API_PREFIX = "/api/v1"
+
+app = FastAPI(title="AfterDerma API", version="0.1.0")
 
 settings = get_settings()
+# 오류 처리(request id)를 먼저 걸고 CORS 를 나중에 건다. 나중에 건 미들웨어가 바깥쪽이라
+# 500 오류 응답에도 CORS 헤더가 붙는다 (안 붙으면 브라우저는 "CORS 오류"로만 보여 준다).
+errors.install(app)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -17,24 +20,14 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    # 프론트가 오류 화면에 request id 를 보여 주고, 429 의 대기 시간을 읽을 수 있게 노출한다.
+    expose_headers=["X-Request-ID", "Retry-After"],
 )
 
-
-class Me(BaseModel):
-    id: str
-    email: str | None = None
-    provider: str | None = None
+app.include_router(me.router, prefix=API_PREFIX)
+app.include_router(diaries.router, prefix=API_PREFIX)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
-
-
-@app.get("/me")
-def me(claims: Annotated[dict[str, Any], Depends(current_claims)]) -> Me:
-    return Me(
-        id=claims["sub"],
-        email=claims.get("email") or None,
-        provider=(claims.get("app_metadata") or {}).get("provider"),
-    )
