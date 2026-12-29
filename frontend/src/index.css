@@ -541,3 +541,9 @@ select, textarea { font: inherit; color: inherit; }
   .capture-choices { grid-template-columns: 1fr; }
 }
 .guest-badge { font-family: var(--hand); font-size: 1.05rem; color: var(--ink-soft); }
+/* 헤더가 좁은 화면에서 줄바꿈되지 않게 */
+.tab, .pill, .logo { white-space: nowrap; }
+@media (max-width: 640px) {
+  .tab svg, .account > svg, .avatar { display: none; }
+  .header .pill { padding: 5px 12px; }
+}
