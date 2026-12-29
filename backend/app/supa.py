@@ -30,11 +30,27 @@ Order = tuple[str, bool]
 
 
 class DbError(Exception):
-    def __init__(self, status: int, message: str, code: str | None = None):
-        super().__init__(f"{status} {code or ''} {message}")
+    """Supabase(PostgREST/Storage) 가 돌려준 오류. 로그에서 원인을 바로 알 수 있게 내용을 다 들고 다닌다."""
+
+    def __init__(
+        self,
+        status: int,
+        message: str,
+        code: str | None = None,
+        *,
+        hint: str | None = None,
+        path: str | None = None,
+        key_name: str | None = None,
+    ):
+        super().__init__(
+            f"supabase {status} code={code} path={path} key={key_name} message={message!r} hint={hint!r}"
+        )
         self.status = status
         self.code = code
         self.message = message
+        self.hint = hint
+        self.path = path
+        self.key_name = key_name
 
 
 class Db(Protocol):
@@ -102,13 +118,24 @@ def _jsonable(obj: Any) -> Any:
     return obj
 
 
-class MissingKeyError(DbError):
-    """Supabase 키 환경 변수가 비어 있음. 오류 처리기가 알아보기 쉬운 문구로 바꿔 준다."""
+class ConfigKeyError(DbError):
+    """Supabase 키 환경 변수가 비었거나 틀림. 사용자 잘못이 아니라 배포 설정 문제다.
+
+    오류 처리기가 "어느 환경 변수를 고쳐야 하는지" 를 문구에 넣어 돌려준다.
+    """
 
 
-def _auth_headers(apikey: str, bearer: str) -> dict[str, str]:
+# 예전 이름 (호환)
+MissingKeyError = ConfigKeyError
+
+
+def _auth_headers(
+    apikey: str, bearer: str, key_name: str = "SUPABASE_PUBLISHABLE_KEY"
+) -> dict[str, str]:
     if not apikey:
-        raise MissingKeyError(500, "SUPABASE_PUBLISHABLE_KEY 가 설정되지 않았습니다.", "config")
+        raise ConfigKeyError(
+            500, f"{key_name} 가 설정되지 않았습니다.", "config", key_name=key_name
+        )
     # 새 형식 키(sb_secret_..., sb_publishable_...)는 JWT 가 아니다. 이 키만 apikey 헤더로 보내면
     # Supabase 게이트웨이가 알맞은 역할의 JWT 로 바꿔 준다. 사용자 토큰이나 레거시 키(eyJ...)는 그대로 보낸다.
     if bearer.startswith("sb_"):
@@ -116,18 +143,31 @@ def _auth_headers(apikey: str, bearer: str) -> dict[str, str]:
     return {"apikey": apikey, "Authorization": f"Bearer {bearer}"}
 
 
-def _raise_for(res: httpx.Response) -> None:
+def _raise_for(res: httpx.Response, key_name: str | None = None) -> None:
     if res.is_success:
         return
     try:
         body = res.json()
     except ValueError:
         body = {}
-    raise DbError(
-        res.status_code,
-        str(body.get("message") or body.get("error") or res.text[:200]),
-        body.get("code"),
+    if not isinstance(body, dict):
+        body = {}
+    message = str(body.get("message") or body.get("error") or res.text[:200])
+    # 경로만 남기고 쿼리(사용자 id 등 값)는 로그에 남기지 않는다
+    args = dict(
+        hint=body.get("hint"),
+        path=res.request.url.path if res.request else None,
+        key_name=key_name,
     )
+    # "Invalid API key" / "No API key found" = 게이트웨이가 apikey 헤더 자체를 거절 → 환경 변수 문제
+    if res.status_code == 401 and "api key" in message.lower():
+        raise ConfigKeyError(
+            401,
+            f"{key_name} 값이 Supabase 에서 거절됐습니다 ({message}).",
+            body.get("code"),
+            **args,
+        )
+    raise DbError(res.status_code, message, body.get("code"), **args)
 
 
 @dataclass
@@ -136,10 +176,15 @@ class PostgrestDb:
     base_url: str  # https://<ref>.supabase.co
     apikey: str
     bearer: str
+    # 오류 메시지에 "어느 환경 변수의 키였는지" 를 넣으려고 들고 다닌다
+    key_name: str = "SUPABASE_PUBLISHABLE_KEY"
 
     @property
     def _headers(self) -> dict[str, str]:
-        return _auth_headers(self.apikey, self.bearer)
+        return _auth_headers(self.apikey, self.bearer, self.key_name)
+
+    def _check(self, res: httpx.Response) -> None:
+        _raise_for(res, self.key_name)
 
     def _url(self, table: str) -> str:
         return f"{self.base_url}/rest/v1/{table}"
@@ -153,14 +198,14 @@ class PostgrestDb:
         if offset:
             params.append(("offset", str(offset)))
         res = self.http.get(self._url(table), params=params, headers=self._headers)
-        _raise_for(res)
+        self._check(res)
         return res.json()
 
     def count(self, table, filters=()):
         params = [("select", "*"), *_filter_params(filters)]
         headers = {**self._headers, "Prefer": "count=exact"}
         res = self.http.head(self._url(table), params=params, headers=headers)
-        _raise_for(res)
+        self._check(res)
         # Content-Range: 0-9/42  또는  */0
         total = res.headers.get("content-range", "*/0").rsplit("/", 1)[-1]
         return int(total) if total.isdigit() else 0
@@ -177,7 +222,7 @@ class PostgrestDb:
             json=_jsonable(rows),
             headers={**self._headers, "Prefer": ",".join(prefer)},
         )
-        _raise_for(res)
+        self._check(res)
         return res.json()
 
     def update(self, table, values, filters):
@@ -189,7 +234,7 @@ class PostgrestDb:
             json=_jsonable(values),
             headers={**self._headers, "Prefer": "return=representation"},
         )
-        _raise_for(res)
+        self._check(res)
         return res.json()
 
     def delete(self, table, filters):
@@ -200,7 +245,7 @@ class PostgrestDb:
             params=_filter_params(filters),
             headers={**self._headers, "Prefer": "return=representation"},
         )
-        _raise_for(res)
+        self._check(res)
         return res.json()
 
 
@@ -210,10 +255,15 @@ class SupabaseStorage:
     base_url: str
     apikey: str
     bearer: str
+    # 오류 메시지에 "어느 환경 변수의 키였는지" 를 넣으려고 들고 다닌다
+    key_name: str = "SUPABASE_PUBLISHABLE_KEY"
 
     @property
     def _headers(self) -> dict[str, str]:
-        return _auth_headers(self.apikey, self.bearer)
+        return _auth_headers(self.apikey, self.bearer, self.key_name)
+
+    def _check(self, res: httpx.Response) -> None:
+        _raise_for(res, self.key_name)
 
     def upload(self, bucket, path, data, content_type):
         res = self.http.post(
@@ -221,7 +271,7 @@ class SupabaseStorage:
             content=data,
             headers={**self._headers, "Content-Type": content_type, "x-upsert": "false"},
         )
-        _raise_for(res)
+        self._check(res)
 
     def sign(self, bucket, paths, expires_in):
         paths = [p for p in dict.fromkeys(paths) if p]
@@ -232,7 +282,7 @@ class SupabaseStorage:
             json={"expiresIn": expires_in, "paths": paths},
             headers=self._headers,
         )
-        _raise_for(res)
+        self._check(res)
         out: dict[str, str] = {}
         for item in res.json():
             signed = item.get("signedURL") or item.get("signedUrl")
@@ -250,7 +300,10 @@ class SupabaseStorage:
             json={"prefixes": paths},
             headers=self._headers,
         )
-        _raise_for(res)
+        self._check(res)
+
+
+SECRET_KEY_NAME = "SUPABASE_SECRET_KEY"
 
 
 class Backend(Protocol):
@@ -292,8 +345,54 @@ class SupabaseBackend:
 
     def admin_db(self):
         key = self.settings.supabase_secret_key
-        return PostgrestDb(_client(), self._base, key, key) if key else None
+        return PostgrestDb(_client(), self._base, key, key, SECRET_KEY_NAME) if key else None
 
     def admin_storage(self):
         key = self.settings.supabase_secret_key
-        return SupabaseStorage(_client(), self._base, key, key) if key else None
+        return SupabaseStorage(_client(), self._base, key, key, SECRET_KEY_NAME) if key else None
+
+
+def _key_kind(key: str) -> str:
+    if key.startswith("sb_publishable_"):
+        return "sb_publishable"
+    if key.startswith("sb_secret_"):
+        return "sb_secret"
+    if key.startswith("eyJ"):
+        return "legacy_jwt"
+    return "unknown"
+
+
+def probe_keys(settings: Settings, http: httpx.Client | None = None) -> dict[str, Any]:
+    """배포 환경 변수 점검. 키 값은 돌려주지 않고 "종류" 와 "Supabase 가 받아 주는지" 만 알려 준다.
+
+    - 공개 키: GET /auth/v1/settings (공개 키로 읽을 수 있는 공개 설정)
+    - 비밀 키: GET /rest/v1/procedure_principles?limit=1 (service_role 이면 RLS 와 상관없이 읽힘)
+    """
+    http = http or _client()
+    base = settings.supabase_url.rstrip("/")
+
+    def check(key: str, url: str) -> dict[str, Any]:
+        if not key:
+            return {"status": "missing"}
+        try:
+            res = http.get(url, headers=_auth_headers(key, key))
+        except httpx.HTTPError as exc:
+            return {"status": "unreachable", "kind": _key_kind(key), "detail": type(exc).__name__}
+        status = (
+            "ok"
+            if res.is_success
+            else ("invalid" if res.status_code == 401 else f"http_{res.status_code}")
+        )
+        return {"status": status, "kind": _key_kind(key)}
+
+    if not base:
+        return {"supabase_url": "missing"}
+    return {
+        "supabase_url": base,
+        "SUPABASE_PUBLISHABLE_KEY": check(
+            settings.supabase_publishable_key, f"{base}/auth/v1/settings"
+        ),
+        "SUPABASE_SECRET_KEY": check(
+            settings.supabase_secret_key, f"{base}/rest/v1/procedure_principles?select=code&limit=1"
+        ),
+    }

@@ -1,8 +1,10 @@
-from fastapi import FastAPI
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import errors
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.routers import chat, diaries, me
 
 API_PREFIX = "/api/v1"
@@ -32,3 +34,14 @@ app.include_router(chat.router, prefix=API_PREFIX)
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/health/supabase")
+def health_supabase(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, Any]:
+    """배포 후 Supabase 키 환경 변수가 맞는지 확인용. 키 값은 보여 주지 않는다.
+
+    예: {"SUPABASE_PUBLISHABLE_KEY": {"status": "invalid", "kind": "sb_publishable"}, ...}
+    """
+    from app.supa import probe_keys
+
+    return probe_keys(settings)

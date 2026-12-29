@@ -25,6 +25,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.timeutil import now_kst
 
 log = logging.getLogger("afterderma")
+if not log.handlers:
+    # Vercel 은 stdout/stderr 를 Runtime Logs 로 모은다. 처리기가 없으면 파이썬 기본(lastResort)만 남아
+    # 형식이 들쭉날쭉하므로, 시각·단계·request id 가 보이게 직접 붙인다.
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
 
 _request_id: ContextVar[str] = ContextVar("request_id", default="-")
 
@@ -135,6 +143,25 @@ def _field_of(loc: tuple) -> str | None:
     return out or None
 
 
+def _internal_error(exc: Exception, request: Request) -> JSONResponse:
+    """500 응답 + 진짜 원인을 로그에 남긴다 (request_id 로 사용자 화면과 맞춰 볼 수 있게)."""
+    from app.supa import ConfigKeyError
+
+    log.error(
+        "500 request_id=%s %s %s error=%s: %s",
+        current_request_id(),
+        request.method,
+        request.url.path,
+        type(exc).__name__,
+        exc,
+        exc_info=exc,
+    )
+    if isinstance(exc, ConfigKeyError):
+        # 배포 설정 문제는 원인(어느 환경 변수)을 문구에 그대로 보여 준다. 키 값 자체는 넣지 않는다.
+        return error_response(500, "INTERNAL_ERROR", f"서버 설정이 잘못됐어요: {exc.message}")
+    return error_response(500, "INTERNAL_ERROR", DEFAULT_MESSAGES["INTERNAL_ERROR"])
+
+
 def install(app: FastAPI) -> None:
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
@@ -142,9 +169,9 @@ def install(app: FastAPI) -> None:
         token = _request_id.set(rid)
         try:
             response = await call_next(request)
-        except Exception:  # pragma: no cover - 아래 handler 가 먼저 잡는다
-            log.exception("unhandled error request_id=%s", rid)
-            response = error_response(500, "INTERNAL_ERROR", DEFAULT_MESSAGES["INTERNAL_ERROR"])
+        except Exception as exc:
+            # ApiError/HTTPException 이 아닌 예외는 여기까지 올라온다 (Starlette 의 Exception 처리기보다 먼저).
+            response = _internal_error(exc, request)
         finally:
             _request_id.reset(token)
         response.headers["X-Request-ID"] = rid
@@ -173,15 +200,6 @@ def install(app: FastAPI) -> None:
             message = DEFAULT_MESSAGES["RESOURCE_NOT_FOUND"]
         return error_response(exc.status_code, code, message, None, dict(exc.headers or {}))
 
-    from app.supa import MissingKeyError
-
-    @app.exception_handler(MissingKeyError)
-    async def missing_key_handler(_request: Request, exc: MissingKeyError):
-        # 배포 환경 변수 누락은 사용자 잘못이 아니지만, 원인을 바로 알 수 있게 문구를 그대로 보여 준다.
-        log.error("config missing: %s", exc.message)
-        return error_response(500, "INTERNAL_ERROR", f"서버 설정이 끝나지 않았어요: {exc.message}")
-
     @app.exception_handler(Exception)
-    async def unhandled_handler(_request: Request, exc: Exception):
-        log.exception("unhandled error request_id=%s", current_request_id(), exc_info=exc)
-        return error_response(500, "INTERNAL_ERROR", DEFAULT_MESSAGES["INTERNAL_ERROR"])
+    async def unhandled_handler(request: Request, exc: Exception):
+        return _internal_error(exc, request)

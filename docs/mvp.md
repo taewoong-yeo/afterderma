@@ -138,6 +138,7 @@ SSE 이벤트 순서: `session_init` → `agent_status`* → (`slot_elicitation`
 | `SUPABASE_SECRET_KEY` | `sb_secret_...` 또는 Legacy `service_role` | 🔒 예 (Sensitive 로) |
 
 프론트(`afterderma`)는 새 환경 변수가 없습니다. 넣은 뒤에는 **Redeploy** 해야 적용됩니다.
+넣은 값이 맞는지는 `https://afterderma-api.vercel.app/health/supabase` 로 확인합니다 (`"status": "ok"` 면 정상, `invalid` 면 값이 틀림, `missing` 이면 비어 있음. 키 값은 보여 주지 않음).
 
 ### Supabase 대시보드 스위치
 1. **Authentication > Sign In / Providers 의 Anonymous sign-ins(익명 로그인)** 켜기 - 게스트 둘러보기(익명 로그인)에 필요.

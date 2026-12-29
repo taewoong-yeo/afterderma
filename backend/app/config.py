@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,21 @@ class Settings(BaseSettings):
     cors_origin_regex: str = ""
     # 채팅 mock 이 글자 조각 사이에 쉬는 시간(ms). 스트리밍처럼 보이게 하려는 것. 테스트에서는 0.
     chat_stream_delay_ms: int = 25
+
+    @field_validator(
+        "supabase_url",
+        "supabase_publishable_key",
+        "supabase_secret_key",
+        "supabase_jwt_secret",
+        mode="before",
+    )
+    @classmethod
+    def _clean_secret(cls, value: object) -> object:
+        # 대시보드에 붙여 넣을 때 딸려 오기 쉬운 앞뒤 공백·줄바꿈·따옴표를 지운다.
+        # 따옴표가 남아 있으면 Supabase 가 "Invalid API key" 로 거절한다.
+        if isinstance(value, str):
+            value = value.strip().strip("\"'").strip()
+        return value
 
     @property
     def issuer(self) -> str:
