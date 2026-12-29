@@ -14,6 +14,8 @@ MockProvider 규칙
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.ai.quote_mock import ChatTurn, QuoteContext, mock_ocr, plan_turn
+
 MOCK_MODEL_VERSION = "mock-v0"
 
 
@@ -34,6 +36,14 @@ class AIProvider(Protocol):
         """경과 사진 판독. openapi VisionVerdict 모양의 dict 를 돌려준다."""
         ...
 
+    def read_attachment(self, attachment: dict[str, Any]) -> dict[str, Any]:
+        """견적서 사진 OCR. chat_attachments 행을 받아 {"text": ..., "model_version": ...} 를 돌려준다."""
+        ...
+
+    def chat_turn(self, ctx: QuoteContext, has_attachment: bool) -> ChatTurn:
+        """견적 검증 채팅 한 턴: 진행 단계, 역질문 또는 리포트, 답변 문장."""
+        ...
+
 
 # D+n 별 "붉은기 완화 정도" 예시 곡선 (기준 사진 D-0 은 비교 대상이 없어 null)
 _RELIEF_BY_DAY = {0: None, 1: 35, 4: 72, 28: 94}
@@ -47,6 +57,12 @@ _EMBOSSING_BY_DAY = {
 
 class MockProvider:
     name = "mock"
+
+    def read_attachment(self, attachment: dict[str, Any]) -> dict[str, Any]:
+        return mock_ocr(attachment["storage_path"], int(attachment.get("size_bytes") or 0))
+
+    def chat_turn(self, ctx: QuoteContext, has_attachment: bool) -> ChatTurn:
+        return plan_turn(ctx, has_attachment)
 
     def judge_checkup(self, inp: VisionInput) -> dict[str, Any]:
         meta = inp.alignment or {}

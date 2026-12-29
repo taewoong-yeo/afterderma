@@ -185,6 +185,63 @@ export type SettleInput = {
   reaction_tags: string[]
 }
 
+// ------------------------------------------------------------------ 채팅 (견적 검증)
+
+export type LayerItem = { name: string; depth_mm: number; principle: string }
+export type QuoteReport = {
+  report_id: string
+  session_id: string | null
+  created_at: string
+  clinic_env: { clinic_name: string | null; tags: string[]; price_verdict_label: string }
+  layer_distribution: { has_redundant_overlap: boolean; epidermis: LayerItem[]; dermis: LayerItem[]; smas: LayerItem[] }
+  price_analysis: {
+    quoted_price: number | null
+    regional_avg_sum: number | null
+    diff_rate_percent: number | null
+    verdict: 'CHEAP' | 'REASONABLE' | 'EXPENSIVE' | 'UNKNOWN'
+  }
+  memory_warnings: { target_item: string; matched_history_id: string; matched_past_item: string; shared_principle: string; past_tags: string[] }[]
+  schedule_and_cooltime: {
+    downtime_conflicts: { schedule_id: string; schedule_title: string; schedule_date: string; causing_item: string; expected_downtime: string; risk_level: 'SAFE' | 'CAUTION' | 'HIGH_RISK' }[]
+    cooltime_violations: { target_item: string; elapsed_days: number; recommended_min_days: number; available_from: string }[]
+  }
+  disclaimer: string
+}
+
+export type SlotElicitation = {
+  slot: 'CLINIC_NAME' | 'PROCEDURE_ITEMS' | 'QUOTED_PRICE' | 'PLANNED_DATE' | 'SHOT_OR_VOLUME'
+  question: string
+  options: { label: string; value: string }[]
+  allow_free_text: boolean
+}
+
+export type ChatEvent =
+  | { event: 'session_init'; data: { session_id: string; turn_index: number } }
+  | { event: 'agent_status'; data: { step: string; display_text: string } }
+  | { event: 'slot_elicitation'; data: SlotElicitation }
+  | { event: 'ui_quote_report'; data: QuoteReport }
+  | { event: 'message_delta'; data: { text: string } }
+  | { event: 'done'; data: { session_id: string; draft_report_id: string | null } }
+  | { event: 'error'; data: { code: string; message: string } }
+
+export type ChatStreamBody = {
+  session_id?: string | null
+  message: string
+  attachment_id?: string | null
+  planned_procedure_date?: string | null
+  quick_reply_value?: string | null
+}
+
+export type ChatMessage = {
+  message_id: string
+  turn_index: number
+  role: 'USER' | 'ASSISTANT'
+  content: string
+  attachment_preview_url: string | null
+  report_id: string | null
+  created_at: string
+}
+
 // ------------------------------------------------------------------ 호출
 
 export const api = {
@@ -208,6 +265,18 @@ export const api = {
   },
   settle: (t: string, id: string, body: SettleInput) =>
     getJson<Settlement>(t, `/diaries/${id}/settle`, { json: body }),
+
+  uploadAttachment: (t: string, file: Blob) => {
+    const form = new FormData()
+    form.append('file', file, 'quote.jpg')
+    return getJson<{ attachment_id: string; preview_url: string; expires_at: string }>(t, '/chat/attachments', { form })
+  },
+  /** SSE 스트림을 연다. 읽기는 lib/sse.ts 의 readSse(res) 로. */
+  chatStream: (t: string, body: ChatStreamBody, signal?: AbortSignal) =>
+    request(t, '/chat/stream', { json: body, signal }),
+  chatMessages: (t: string, sessionId: string) =>
+    getJson<{ session_id: string; messages: ChatMessage[] }>(t, `/chat/sessions/${sessionId}/messages`),
+  quoteReport: (t: string, id: string) => getJson<QuoteReport>(t, `/quote-reports/${id}`),
 }
 
 export const POLICY_VERSION = '2026-12'

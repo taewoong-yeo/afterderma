@@ -52,3 +52,38 @@ export const settlement = {
   efficiency_summary: '지난 슈링크 대비 월 비용 25% 낮음', memory_synced: true,
   history_id: '3b4e28ba-2fa1-11d2-883f-0016d3cca427', personal_recovery_factor: 1.15,
 }
+
+export const REPORT_ID = '6fa459ea-ee8a-3ca4-894e-db77e160355e'
+export const SESSION_ID = '5fa459ea-ee8a-3ca4-894e-db77e160355e'
+export const quoteReport = {
+  report_id: REPORT_ID,
+  session_id: SESSION_ID,
+  created_at: '2026-12-29T22:00:00+09:00',
+  clinic_env: { clinic_name: '강남 A의원', tags: [], price_verdict_label: '시세 비교 미제공' },
+  layer_distribution: {
+    has_redundant_overlap: false,
+    epidermis: [],
+    dermis: [{ name: '쥬베룩 2바이알', depth_mm: 2, principle: 'PDLLA 콜라겐 부스터' }],
+    smas: [{ name: '울쎄라 300샷', depth_mm: 4.5, principle: '고강도 집속 초음파(HIFU)' }],
+  },
+  price_analysis: { quoted_price: 1_800_000, regional_avg_sum: null, diff_rate_percent: null, verdict: 'UNKNOWN' as const },
+  memory_warnings: [{ target_item: '울쎄라 300샷', matched_history_id: 'h1', matched_past_item: '슈링크 (2026-10)', shared_principle: '고강도 집속 초음파(HIFU)', past_tags: ['#볼패임느낌'] }],
+  schedule_and_cooltime: {
+    downtime_conflicts: [{ schedule_id: 's1', schedule_title: '친구 결혼식', schedule_date: '2027-01-02', causing_item: '울쎄라 300샷', expected_downtime: '평균 0~3일 (붓기·뻐근함)', risk_level: 'HIGH_RISK' as const }],
+    cooltime_violations: [{ target_item: '울쎄라 300샷', elapsed_days: 63, recommended_min_days: 180, available_from: '2027-04-27' }],
+  },
+  disclaimer: '본 정보는 의학적 진단이나 처방이 아니며, 시술 결정은 반드시 의료진과 상담하세요.',
+}
+
+/** SSE 응답 본문을 몇 조각으로 나눠 흘려보낸다 (조각이 이벤트 중간에서 끊겨도 되는지 확인). */
+export function sseResponse(events: [string, unknown][], chunkSize = 37): Response {
+  const text = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('') + ': keep-alive\n\n'
+  const bytes = new TextEncoder().encode(text)
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += chunkSize) controller.enqueue(bytes.slice(i, i + chunkSize))
+      controller.close()
+    },
+  })
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+}
