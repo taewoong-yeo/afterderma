@@ -1,0 +1,1941 @@
+openapi: 3.1.0
+info:
+  title: AfterDerma API
+  version: 0.1.0-design
+  summary: 피부 시술 견적 검증 · 예후 다이어리 · 장기 기억 API (설계안)
+  description: |
+    오너 명세 v0(`docs/api/spec-v0-original.md`)를 OpenAPI 로 옮기고, 불일치를 고친 설계안입니다.
+    바뀐 점은 `docs/api/spec-changes.md`, 이유와 남은 질문은 `docs/api/review.md`,
+    결정 사항은 `docs/api/decisions.md` 를 보세요.
+
+    ## 읽는 법
+    - `x-spec-id`: 원래 명세의 번호 (예: `5-4`). 새로 제안한 API 는 `x-status: proposed`.
+    - `x-ai-stub: true`: AI(LLM/Vision/크롤링/AICC) 가 필요한 API. 구현 초기에는 같은 모양의
+      **고정 예시 응답(mock)** 을 돌려주고, AI 공급자가 정해지면 내부 구현만 바꿉니다.
+    - 모든 ID 는 UUID 문자열입니다 (`usr_7721` 같은 접두어 ID 는 쓰지 않음).
+    - 날짜는 `YYYY-MM-DD` (Asia/Seoul 기준 달력 날짜), 시각은 `+09:00` 오프셋이 붙은 ISO 8601.
+
+    ## 로그인과 게스트
+    로그인은 **Supabase Auth** 가 담당합니다. 이 API 는 토큰을 발급하지 않고, Supabase 가 발급한
+    access token(JWT, ES256)을 JWKS 공개키로 검증만 합니다.
+    - 게스트 = Supabase 익명 로그인(`signInAnonymously`). 토큰의 `is_anonymous` 가 `true` 입니다.
+      게스트는 `GUEST` 표시가 붙은 API(채팅, `/auth/me`)만 쓸 수 있고 나머지는 `403 GUEST_ACCESS_DENIED`.
+    - 회원 전환 = `linkIdentity`(카카오/구글) 또는 `updateUser({email})`. **user id 가 그대로라서**
+      게스트 때 만든 채팅·견적이 자동으로 회원 데이터가 됩니다.
+    - 이미 가입된 계정으로 로그인해서 user id 가 바뀌는 경우에만 `POST /auth/merge-guest` 를 부릅니다.
+  contact:
+    name: AfterDerma
+servers:
+  - url: http://localhost:8000/api/v1
+    description: 로컬 개발
+  - url: https://api.afterderma.io/api/v1
+    description: 운영 (도메인 미확정 - review.md 질문 참고)
+security:
+  - BearerAuth: []
+tags:
+  - name: Auth
+    description: 로그인 상태 조회, 게스트 데이터 병합 (로그인 자체는 Supabase Auth)
+  - name: Memory
+    description: 장기 기억 - 과거 시술 이력, 주의 원리, 쿨타임
+  - name: Calendar
+    description: 개인 일정, 다운타임 막대, 촬영 마커
+  - name: Chat
+    description: 견적 검증 에이전트 채팅 (게스트 허용)
+  - name: Diary
+    description: 예후 다이어리, 고스트 카메라 촬영, Vision 판독, D+28 정산
+  - name: MyPage
+    description: 프로필, 피부 성향, 알림, 동의, 내보내기, 파기, 탈퇴
+  - name: AICC
+    description: 해피콜 발송과 답장 분류 (서버 간 호출)
+  - name: Internal
+    description: 서버 내부/관리자용 (브라우저에서 부르지 않음)
+
+paths:
+  # ------------------------------------------------------------------ Auth
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      x-spec-id: "1-3"
+      x-guest-allowed: true
+      summary: 내 로그인 상태 + 홈 배너 정보 (GUEST 허용)
+      description: |
+        첫 진입/새로고침 때 호출합니다. 게스트면 `user_type: GUEST` 이고 개인화 필드는 `null` 입니다.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              examples:
+                member:
+                  value:
+                    user_id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                    user_type: MEMBER
+                    nickname: 태웅
+                    profile_image_url: null
+                    is_onboarded: true
+                    unread_notification_count: 1
+                    active_diary_banner:
+                      diary_id: 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+                      clinic_name: 강남 A의원
+                      title: 울쎄라 300샷 + 쥬베룩 볼륨
+                      day_offset: 4
+                      today_checkpoint_due: true
+                      checkpoint_label: D+4 엠보싱 소실 확인 촬영일
+                    recent_quote_summary:
+                      report_id: 6fa459ea-ee8a-3ca4-894e-db77e160355e
+                      clinic_name: 청담 B클리닉
+                      summary: 올리지오 + 리쥬란 · 평균 시세 적정
+                guest:
+                  value:
+                    user_id: 9b2f0c1e-1111-4a5b-9c3d-000000000009
+                    user_type: GUEST
+                    nickname: null
+                    profile_image_url: null
+                    is_onboarded: false
+                    unread_notification_count: 0
+                    active_diary_banner: null
+                    recent_quote_summary: null
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/merge-guest:
+    post:
+      tags: [Auth]
+      operationId: mergeGuest
+      x-status: proposed
+      x-replaces: "1-2 POST /auth/oauth/{provider} 의 guest_session_id 병합 기능"
+      summary: 게스트 데이터를 기존 회원 계정으로 옮기기
+      description: |
+        **대부분은 부를 필요가 없습니다.** `linkIdentity` 로 회원 전환하면 user id 가 그대로라 자동 병합됩니다.
+
+        이 API 는 "게스트가 **이미 가입된** 카카오/구글 계정으로 로그인"해서 user id 가 바뀐 경우에만 씁니다.
+        1. 프론트가 `linkIdentity` 를 시도 → "이미 다른 계정에 연결된 identity" 오류
+        2. 로그인 전환 **전에** 게스트 세션을 `refreshSession()` 해서 새 게스트 access token 을 보관
+        3. 기존 계정으로 로그인 → 이 API 에 (회원 토큰으로 인증 + body 에 게스트 토큰) 호출
+        4. 서버가 게스트 토큰을 검증(서명, 만료, `is_anonymous=true`)해 "그 게스트 본인"임을 확인한 뒤
+           채팅 세션/메시지/첨부/견적 리포트의 `user_id` 를 회원 id 로 바꾸고 게스트 사용자를 삭제
+
+        게스트 id 만 받아서 옮기면 남의 데이터를 가져갈 수 있으므로, 반드시 **게스트 토큰**으로 증명받습니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [guest_access_token]
+              properties:
+                guest_access_token:
+                  type: string
+                  description: 게스트(익명) 세션의 access token. 만료 전이어야 함 (기본 1시간).
+      responses:
+        "200":
+          description: 병합 완료
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [merged_chat_session_count, merged_quote_report_count, guest_user_deleted]
+                properties:
+                  merged_chat_session_count: { type: integer, minimum: 0 }
+                  merged_quote_report_count: { type: integer, minimum: 0 }
+                  guest_user_deleted: { type: boolean }
+        "400":
+          description: 게스트 토큰이 아니거나 만료됨 (`GUEST_TOKEN_INVALID`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  # ------------------------------------------------------------------ Memory
+  /users/memories:
+    post:
+      tags: [Memory]
+      operationId: createMemories
+      x-spec-id: "2-1"
+      summary: 온보딩 문진 + 과거 경험 추가 (공용)
+      description: |
+        시술명(`procedure_raw_name`)을 표준 카탈로그(`procedure_catalog`의 이름/별칭)에 매핑하고,
+        저장 후 다시 계산한 장기 기억 전체를 돌려줍니다. 온보딩 화면에서 처음 부르면 `is_onboarded` 가 true 가 됩니다.
+        매핑은 처음엔 문자열 일치로 하고, 실패하면 `catalog_name: null` 로 저장합니다 (LLM 매핑은 나중에).
+        건강 정보 **별도 동의(SENSITIVE_HEALTH)** 가 없으면 403 `CONSENT_REQUIRED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MemoryCreateRequest" }
+      responses:
+        "201":
+          description: 저장 후 장기 기억 전체
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryProfile" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+    get:
+      tags: [Memory]
+      operationId: getMemories
+      x-spec-id: "2-2"
+      summary: 장기 기억 탭 (주의 원리 · 쿨타임 · 누적 이력)
+      parameters:
+        - name: sort
+          in: query
+          schema: { type: string, enum: [latest, satisfaction], default: latest }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /users/memories/histories/{history_id}:
+    delete:
+      tags: [Memory]
+      operationId: deleteMemoryHistory
+      x-spec-id: "2-3"
+      summary: 과거 이력 1건 삭제
+      description: |
+        `source: MANUAL` 이력만 삭제할 수 있습니다. 다이어리에서 온 이력(`source: DIARY`)은 다이어리 쪽에서 관리합니다 (409).
+        주의 원리/쿨타임은 저장값이 아니라 조회 때 계산하므로 "재계산" 작업이 따로 없습니다.
+      parameters:
+        - $ref: "#/components/parameters/HistoryId"
+      responses:
+        "204": { description: 삭제됨 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Calendar
+  /schedules:
+    get:
+      tags: [Calendar]
+      operationId: listSchedules
+      x-spec-id: "3-1"
+      summary: 월간 그리드 (일정 칩 + 다운타임 막대 + 촬영 마커)
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          example: "2026-12-01"
+        - name: to
+          in: query
+          required: true
+          description: 포함(inclusive). `from` 부터 최대 62일.
+          schema: { type: string, format: date }
+          example: "2026-12-31"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CalendarView" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+    post:
+      tags: [Calendar]
+      operationId: createSchedule
+      x-spec-id: "3-3"
+      summary: 중요 일정 저장
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScheduleInput" }
+      responses:
+        "201":
+          description: 저장됨 (충돌 여부 포함)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /schedules/conflict-check:
+    get:
+      tags: [Calendar]
+      operationId: checkScheduleConflict
+      x-spec-id: "3-2"
+      summary: 일정 추가 팝업의 실시간 충돌 미리보기
+      description: |
+        진행 중 다이어리의 다운타임 종료일 + 버퍼(HIGH=2일, NORMAL=0일, decisions.md 참고)와 겹치는지 계산합니다.
+        DB 에 저장하지 않는 읽기 전용 계산입니다.
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: importance
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Importance" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConflictCheck" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /schedules/{schedule_id}:
+    patch:
+      tags: [Calendar]
+      operationId: updateSchedule
+      x-status: proposed
+      summary: 일정 수정 (명세에 없어서 제안)
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduleInput"
+              description: 보낸 필드만 바꿉니다 (부분 수정).
+      responses:
+        "200":
+          description: 수정됨
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Calendar]
+      operationId: deleteSchedule
+      x-spec-id: "3-4"
+      summary: 일정 삭제
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+      responses:
+        "204": { description: 삭제됨 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Chat
+  /chat/attachments:
+    post:
+      tags: [Chat]
+      operationId: uploadChatAttachment
+      x-spec-id: "4-1"
+      x-guest-allowed: true
+      x-rate-limit: "게스트 10회/시간, 회원 30회/시간"
+      summary: 견적서 사진 사전 업로드 (GUEST 허용)
+      description: |
+        서버가 EXIF(위치정보 등)를 지우고 webp 로 바꿔 `chat-attachments/{user_id}/{id}.webp` 에 저장합니다.
+        OCR 은 `/chat/stream` 에서 `attachment_id` 를 받았을 때 수행합니다.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  contentMediaType: application/octet-stream
+                  description: JPG / PNG / WEBP, 10MB 이하
+            encoding:
+              file:
+                contentType: image/jpeg, image/png, image/webp
+      responses:
+        "201":
+          description: 업로드됨
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [attachment_id, preview_url, expires_at]
+                properties:
+                  attachment_id: { type: string, format: uuid }
+                  preview_url: { $ref: "#/components/schemas/SignedUrl" }
+                  expires_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /chat/stream:
+    post:
+      tags: [Chat]
+      operationId: streamChat
+      x-spec-id: "4-2"
+      x-guest-allowed: true
+      x-ai-stub: true
+      x-rate-limit: "게스트 20턴/일, 회원 100턴/일 (LLM 비용 보호)"
+      summary: 견적 검증 에이전트 채팅 (SSE 스트리밍, GUEST 허용)
+      description: |
+        응답은 `text/event-stream` 입니다. 브라우저 `EventSource` 는 POST 를 못 하므로
+        프론트는 `fetch()` + `ReadableStream`(또는 `@microsoft/fetch-event-source`)으로 읽습니다.
+
+        이벤트 순서(한 턴):
+        `session_init` → `agent_status`* → (`slot_elicitation` 으로 끝나거나) →
+        `ui_quote_report`? → `message_delta`* → `done`. 실패 시 어디서든 `error` 후 종료.
+        15초마다 `: keep-alive` 주석 줄을 보내 프록시가 연결을 끊지 않게 합니다.
+
+        - 게스트는 장기 기억/일정이 없으므로 `memory_warnings`, `schedule_and_cooltime` 이 빈 배열입니다.
+        - **구현 초기(mock)**: LLM 없이 예시 리포트(아래 `QuoteReport` example)를 이벤트 순서대로 흘려보냅니다.
+          단, 세션/메시지/리포트 저장은 실제 DB 에 합니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatStreamRequest" }
+      responses:
+        "200":
+          description: SSE 스트림. 각 이벤트의 `data:` 는 JSON 한 줄.
+          headers:
+            Cache-Control: { schema: { type: string, const: no-cache } }
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  ```
+                  event: session_init
+                  data: {"session_id":"…","turn_index":1}
+
+                  event: message_delta
+                  data: {"text":"이 견적은 "}
+                  ```
+              x-sse-events:
+                $ref: "#/components/schemas/ChatSseEvent"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /chat/sessions:
+    get:
+      tags: [Chat]
+      operationId: listChatSessions
+      x-status: proposed
+      x-guest-allowed: true
+      summary: 내 채팅 목록 (명세에 없어서 제안 - 새로고침 후 이어보기)
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ChatSessionSummary" }
+                  next_cursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /chat/sessions/{session_id}/messages:
+    get:
+      tags: [Chat]
+      operationId: listChatMessages
+      x-status: proposed
+      x-guest-allowed: true
+      summary: 채팅 메시지 다시 불러오기 (제안)
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK (turn_index 오름차순)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session_id, messages]
+                properties:
+                  session_id: { type: string, format: uuid }
+                  messages:
+                    type: array
+                    items: { $ref: "#/components/schemas/ChatMessage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /quote-reports/{report_id}:
+    get:
+      tags: [Chat]
+      operationId: getQuoteReport
+      x-status: proposed
+      x-guest-allowed: true
+      summary: 견적 리포트 다시 보기 (제안 - 홈 배너 "최근 검증 견적" 클릭)
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuoteReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /clinics/env-extract:
+    post:
+      tags: [Internal]
+      operationId: extractClinicEnv
+      x-spec-id: "4-3"
+      x-ai-stub: true
+      summary: 병원 리뷰 수집 + 운영 환경 태그 추출 (서버 내부용)
+      description: |
+        채팅 파이프라인이 내부 함수로 직접 부르므로 브라우저에 공개하지 않습니다 (크롤링 남용 방지).
+        HTTP 로는 관리자/배치가 캐시를 미리 채울 때만 `X-Service-Secret` 으로 부릅니다.
+        캐시(`clinic_env_caches`)가 유효하면(`expires_at` 이전) 수집하지 않고 캐시를 돌려줍니다.
+        **구현 초기(mock)**: 수집하지 않고 고정 태그를 돌려줍니다. 수집 방식은 review.md 의 법적 검토 후 결정.
+      security:
+        - ServiceSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clinic_name]
+              properties:
+                clinic_name: { type: string, minLength: 1, maxLength: 60, example: 강남 A의원 }
+                region_hint: { type: string, maxLength: 40, example: 강남구 }
+                force_refresh: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClinicEnv" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "502": { $ref: "#/components/responses/CrawlTimeout" }
+
+  # ------------------------------------------------------------------ Diary
+  /diaries:
+    get:
+      tags: [Diary]
+      operationId: listDiaries
+      x-spec-id: "5-1"
+      summary: 다이어리 목록 + 필터 칩 카운트
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [ALL, IN_RECOVERY, SETTLED], default: ALL }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiaryList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+    post:
+      tags: [Diary]
+      operationId: createDiary
+      x-spec-id: "5-2"
+      summary: 다이어리 생성 (채팅 리포트 연동 또는 직접 입력)
+      description: 생성과 동시에 필수 촬영 체크포인트 4개(D-0, D+1, D+4, D+28)를 만듭니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DiaryCreateRequest" }
+      responses:
+        "201":
+          description: 생성됨
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [diary_id, checkpoints]
+                properties:
+                  diary_id: { type: string, format: uuid }
+                  checkpoints:
+                    type: array
+                    items: { $ref: "#/components/schemas/CheckpointSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /diaries/{diary_id}:
+    get:
+      tags: [Diary]
+      operationId: getDiary
+      x-spec-id: "5-3"
+      summary: 예후 상세 (전/후 슬라이더 + 일자별 Vision 판독)
+      parameters:
+        - $ref: "#/components/parameters/DiaryId"
+      responses:
+        "200":
+          description: OK. 모든 이미지 URL 은 10분 서명 URL.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiaryDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /diaries/{diary_id}/checkups:
+    post:
+      tags: [Diary]
+      operationId: createCheckup
+      x-spec-id: "5-4"
+      x-ai-stub: true
+      summary: 경과 사진 업로드 + Vision 판독
+      description: |
+        고스트 카메라 촬영 또는 앨범 업로드. 얼굴 사진 **별도 동의(FACE_PHOTO)** 가 없으면 403 `CONSENT_REQUIRED`.
+        같은 day_offset 으로 다시 올리면 새 촬영으로 저장되고 최신 것이 대표가 됩니다.
+        **구현 초기(mock)**: 사진 저장은 실제로 하고, `vision_verdict` 는 고정 예시값(`model_version: mock-v0`).
+      parameters:
+        - $ref: "#/components/parameters/DiaryId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image, day_offset]
+              properties:
+                image:
+                  type: string
+                  contentMediaType: application/octet-stream
+                  description: JPG / PNG / WEBP, 10MB 이하
+                day_offset: { $ref: "#/components/schemas/DayOffset" }
+                alignment_meta:
+                  type: string
+                  contentMediaType: application/json
+                  contentSchema: { $ref: "#/components/schemas/AlignmentMeta" }
+                  description: JSON 문자열. `day_offset > 0` 이면 필수.
+            encoding:
+              image:
+                contentType: image/jpeg, image/png, image/webp
+      responses:
+        "201":
+          description: 저장 + 판독 완료
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Checkup" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ImageQualityTooLow" }
+
+  /diaries/{diary_id}/settle:
+    post:
+      tags: [Diary]
+      operationId: settleDiary
+      x-spec-id: "5-5"
+      summary: D+28 ROI 정산 + 장기 기억 반영
+      description: |
+        다이어리를 `SETTLED` 로 바꾸고, 같은 내용을 `memory_histories`(source=DIARY)에 1건 만들거나 갱신합니다.
+        이미 정산된 다이어리는 409 `DIARY_ALREADY_SETTLED`. 비용 계산은 AI 없이 산수로 합니다.
+      parameters:
+        - $ref: "#/components/parameters/DiaryId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettleRequest" }
+      responses:
+        "200":
+          description: 정산 결과
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settlement" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ MyPage
+  /users/me/settings:
+    get:
+      tags: [MyPage]
+      operationId: getMySettings
+      x-spec-id: "6-1"
+      summary: 마이페이지 통합 조회
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MySettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /users/me/profile:
+    patch:
+      tags: [MyPage]
+      operationId: updateMyProfile
+      x-spec-id: "6-2"
+      summary: 프로필 수정 (닉네임 · 이미지)
+      description: |
+        **이메일은 여기서 바꾸지 않습니다.** 로그인 이메일은 Supabase Auth 소유라서 프론트가
+        `supabase.auth.updateUser({ email })` 를 부르고, 새 주소로 온 확인 메일을 눌러야 바뀝니다.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                nickname: { type: string, minLength: 1, maxLength: 20 }
+                profile_image:
+                  type: string
+                  contentMediaType: application/octet-stream
+                  description: JPG / PNG / WEBP, 5MB 이하
+                reset_default_image: { type: boolean, default: false }
+      responses:
+        "200":
+          description: 수정됨
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nickname, email, profile_image_url]
+                properties:
+                  nickname: { type: [string, "null"] }
+                  email: { type: [string, "null"], format: email, readOnly: true }
+                  profile_image_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+
+  /users/me/preferences:
+    patch:
+      tags: [MyPage]
+      operationId: updateMyPreferences
+      x-spec-id: "6-3"
+      summary: 피부 성향 + 알림 토글 (부분 수정)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreferencesPatch" }
+      responses:
+        "200":
+          description: 수정 후 전체 값
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skin_preferences, notifications, updated_at]
+                properties:
+                  skin_preferences: { $ref: "#/components/schemas/SkinPreferences" }
+                  notifications: { $ref: "#/components/schemas/NotificationSettings" }
+                  updated_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /users/me/consents:
+    get:
+      tags: [MyPage]
+      operationId: getMyConsents
+      x-status: proposed
+      x-guest-allowed: true
+      summary: 내 동의 현황 (제안 - 민감정보 별도 동의)
+      responses:
+        "200":
+          description: 유형별 최신 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Consent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [MyPage]
+      operationId: recordConsent
+      x-status: proposed
+      x-guest-allowed: true
+      summary: 동의/철회 기록 (제안)
+      description: "기록은 지우거나 고치지 않고 계속 쌓습니다. 철회도 `granted: false` 로 새로 추가합니다."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [consent_type, policy_version, granted]
+              properties:
+                consent_type: { $ref: "#/components/schemas/ConsentType" }
+                policy_version: { type: string, minLength: 1, maxLength: 20, example: "2026-12" }
+                granted: { type: boolean }
+      responses:
+        "201":
+          description: 기록됨
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Consent" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /users/me/export:
+    get:
+      tags: [MyPage]
+      operationId: exportMyData
+      x-spec-id: "6-4"
+      summary: 전체 기록 내보내기 (json | pdf)
+      description: |
+        텍스트 기록(이력, 반응 태그, 정산 결과, 일정)을 내보냅니다. 얼굴 사진은 파일에 넣지 않습니다(용량/유출 위험).
+        `pdf` 는 1차 구현 범위 밖이라 당분간 `501 NOT_IMPLEMENTED` 를 돌려줍니다.
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, pdf], default: json }
+      responses:
+        "200":
+          description: "파일 (`Content-Disposition: attachment`)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExportBundle" }
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /users/me/photos:
+    delete:
+      tags: [MyPage]
+      operationId: purgeMyPhotos
+      x-spec-id: "6-5"
+      summary: 얼굴 사진만 일괄 영구 파기 (텍스트 기록은 보존)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm_purge]
+              properties:
+                confirm_purge: { type: boolean, const: true }
+      responses:
+        "200":
+          description: 파기됨
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [purged_photo_count, preserved_history_count]
+                properties:
+                  purged_photo_count: { type: integer, minimum: 0 }
+                  preserved_history_count: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /users/me:
+    delete:
+      tags: [MyPage]
+      operationId: deleteMyAccount
+      x-spec-id: "6-6"
+      summary: 회원 탈퇴 + 전 데이터 즉시 파기
+      description: |
+        순서: ① Storage 의 `{user_id}/` 파일 전부 삭제 ② (카카오) 연결 끊기 API 호출
+        ③ Supabase Admin API 로 사용자 삭제 → DB 는 `on delete cascade` 로 한 번에 정리.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm_text]
+              properties:
+                confirm_text: { type: string, const: 영구탈퇴 }
+      responses:
+        "200":
+          description: 탈퇴 완료. 프론트는 즉시 `signOut()` 하세요.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted, deleted_file_count, unlinked_providers]
+                properties:
+                  deleted: { type: boolean, const: true }
+                  deleted_file_count: { type: integer, minimum: 0 }
+                  unlinked_providers:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuthProvider" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /notifications:
+    get:
+      tags: [MyPage]
+      operationId: listNotifications
+      x-status: proposed
+      summary: 알림 목록 (제안 - unread_notification_count 의 짝)
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, unread_count, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+                  unread_count: { type: integer, minimum: 0 }
+                  next_cursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  /notifications/read:
+    post:
+      tags: [MyPage]
+      operationId: markNotificationsRead
+      x-status: proposed
+      summary: 알림 읽음 처리 (제안)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                notification_ids:
+                  type: array
+                  maxItems: 100
+                  items: { type: string, format: uuid }
+                  description: 비우면 전부 읽음 처리
+      responses:
+        "204": { description: 처리됨 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/GuestDenied" }
+
+  # ------------------------------------------------------------------ AICC
+  /aicc/outbound-trigger:
+    post:
+      tags: [AICC, Internal]
+      operationId: triggerAiccOutbound
+      x-spec-id: "7-1"
+      x-ai-stub: true
+      summary: D+1/D+3/D+7 해피콜 발송 트리거 (크론/관리자)
+      description: |
+        `aicc_outbound_happycall = true` 이고 AICC_CONTACT 동의가 있는 회복 중 회원에게 안부 메시지를 보냅니다.
+        같은 (다이어리, day_offset) 에는 하루 한 번만 보냅니다 (중복 방지).
+        **구현 초기(mock)**: 실제 발송 없이 `aicc_logs` 에 기록만 하고 `status: DRY_RUN` 처럼 동작.
+      security:
+        - ServiceSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [base_date]
+              properties:
+                base_date: { type: string, format: date, example: "2026-12-15" }
+                target_offsets:
+                  type: array
+                  items: { type: integer, enum: [1, 3, 7] }
+                  default: [1, 3, 7]
+                  uniqueItems: true
+                dry_run: { type: boolean, default: false }
+      responses:
+        "200":
+          description: 대상과 발송 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [base_date, target_count, sent_count, logs]
+                properties:
+                  base_date: { type: string, format: date }
+                  target_count: { type: integer, minimum: 0 }
+                  sent_count: { type: integer, minimum: 0 }
+                  logs:
+                    type: array
+                    items:
+                      type: object
+                      required: [diary_id, day_offset, status]
+                      properties:
+                        diary_id: { type: string, format: uuid }
+                        day_offset: { type: integer }
+                        status: { type: string, enum: [SENT, DRY_RUN, SKIPPED_ALREADY_SENT, SKIPPED_NO_CONSENT] }
+                        message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /aicc/inbound-webhook:
+    post:
+      tags: [AICC]
+      operationId: receiveAiccInbound
+      x-spec-id: "7-2"
+      x-ai-stub: true
+      summary: 환자 답장 분류(Triage) + 병원 에스컬레이션 (AICC 업체 → 우리 서버)
+      description: |
+        **인증**: Bearer 토큰 대신 서명 헤더를 씁니다.
+        `X-Webhook-Signature = hex(HMAC-SHA256(secret, "{X-Webhook-Timestamp}.{raw body}"))`.
+        타임스탬프가 5분보다 오래됐거나 서명이 다르면 403. 같은 `external_message_id` 는 한 번만 처리(멱등).
+
+        **안전 규칙**: 레드 플래그(수포, 고열, 심한 통증 등)가 하나라도 있으면 AI 자동 답변을 막고 에스컬레이션.
+        분류가 애매하면 안전한 쪽(에스컬레이션)으로 보냅니다.
+        **구현 초기(mock)**: 키워드 목록 일치만으로 분류합니다 (LLM 없음).
+      security:
+        - WebhookSignature: []
+      parameters:
+        - name: X-Webhook-Timestamp
+          in: header
+          required: true
+          description: Unix 초. 재전송 공격 방지용.
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [external_message_id, diary_id, patient_message]
+              properties:
+                external_message_id: { type: string, minLength: 1, maxLength: 100 }
+                diary_id: { type: string, format: uuid }
+                patient_message: { type: string, minLength: 1, maxLength: 2000 }
+                received_at: { type: string, format: date-time }
+      responses:
+        "200":
+          description: 분류 결과
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TriageResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Supabase Auth 가 발급한 access token. ES256(비대칭) 서명이며 백엔드는
+        `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` 공개키로 검증합니다.
+        `aud=authenticated`, `iss={SUPABASE_URL}/auth/v1` 확인. `is_anonymous=true` 면 게스트.
+    ServiceSecret:
+      type: apiKey
+      in: header
+      name: X-Service-Secret
+      description: 크론/관리자 전용 비밀값. 브라우저 코드에 절대 넣지 않습니다.
+    WebhookSignature:
+      type: apiKey
+      in: header
+      name: X-Webhook-Signature
+      description: AICC 업체와 공유한 비밀키로 만든 HMAC-SHA256 서명 (inbound-webhook 설명 참고).
+
+  parameters:
+    DiaryId:
+      name: diary_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ScheduleId:
+      name: schedule_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    HistoryId:
+      name: history_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      description: 이전 응답의 `next_cursor`. 처음엔 비웁니다.
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: 필수 값 누락, 형식 오류, 허용 범위 초과 (`INVALID_PARAMETER`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          example:
+            error:
+              code: INVALID_PARAMETER
+              message: event_date 는 YYYY-MM-DD 형식이어야 합니다.
+              field: event_date
+              timestamp: "2026-12-15T22:00:00+09:00"
+              request_id: 8d2f1b9e
+    Unauthorized:
+      description: 토큰 없음(`UNAUTHORIZED`) 또는 만료/위조(`TOKEN_EXPIRED`)
+      headers:
+        WWW-Authenticate: { schema: { type: string, example: Bearer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    GuestDenied:
+      description: 게스트가 회원 전용 API 호출(`GUEST_ACCESS_DENIED`) 또는 필요한 동의 없음(`CONSENT_REQUIRED`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          example:
+            error:
+              code: GUEST_ACCESS_DENIED
+              message: 시술 이력 저장 및 예후 관리는 소셜 로그인 후 이용 가능합니다.
+              field: null
+              timestamp: "2026-12-15T22:00:00+09:00"
+              request_id: 8d2f1b9e
+    Forbidden:
+      description: 서비스 비밀값/웹훅 서명이 틀림 (`FORBIDDEN`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NotFound:
+      description: 없거나 본인 소유가 아님 (`RESOURCE_NOT_FOUND`). 남의 것인지 여부는 알려주지 않습니다.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Conflict:
+      description: 현재 상태에서 할 수 없음 (`DIARY_ALREADY_SETTLED`, `HISTORY_MANAGED_BY_DIARY` 등)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    PayloadTooLarge:
+      description: 파일이 너무 큼 (`PAYLOAD_TOO_LARGE`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    UnsupportedMediaType:
+      description: 허용되지 않는 파일 형식 (`UNSUPPORTED_MEDIA_TYPE`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    ImageQualityTooLow:
+      description: 얼굴 랜드마크 식별 불가 - 어둡거나 흔들림 (`IMAGE_QUALITY_TOO_LOW`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    RateLimited:
+      description: 요청 한도 초과 (`RATE_LIMITED`)
+      headers:
+        Retry-After: { schema: { type: integer }, description: 다시 시도까지 남은 초 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    CrawlTimeout:
+      description: 병원 리뷰 수집 타임아웃 + 캐시도 없음 (`EXTERNAL_CRAWL_TIMEOUT`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NotImplemented:
+      description: 아직 구현 전 (`NOT_IMPLEMENTED`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  schemas:
+    # ---------------------------------------------------------------- 공통
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_PARAMETER
+        - GUEST_TOKEN_INVALID
+        - UNAUTHORIZED
+        - TOKEN_EXPIRED
+        - GUEST_ACCESS_DENIED
+        - CONSENT_REQUIRED
+        - FORBIDDEN
+        - RESOURCE_NOT_FOUND
+        - DIARY_ALREADY_SETTLED
+        - HISTORY_MANAGED_BY_DIARY
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - IMAGE_QUALITY_TOO_LOW
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - NOT_IMPLEMENTED
+        - EXTERNAL_CRAWL_TIMEOUT
+        - AI_UNAVAILABLE
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, field, timestamp, request_id]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string, description: 사용자에게 그대로 보여 줄 수 있는 한국어 문장 }
+            field: { type: [string, "null"], description: 문제가 된 입력 필드 (없으면 null) }
+            timestamp: { type: string, format: date-time }
+            request_id: { type: string, description: 서버 로그와 맞춰 보기 위한 id }
+    SignedUrl:
+      type: string
+      format: uri
+      description: Supabase Storage 서명 URL (기본 10분 만료). 로그에 남기지 말 것.
+    Importance:
+      type: string
+      enum: [HIGH, NORMAL]
+    PainSensitivity:
+      type: string
+      enum: [LOW, MEDIUM, HIGH]
+    DayOffset:
+      type: integer
+      enum: [0, 1, 4, 28]
+      description: 0 = D-0(시술 당일 시술 전), 1 = D+1, 4 = D+4, 28 = D+28
+    AuthProvider:
+      type: string
+      enum: [KAKAO, GOOGLE, EMAIL]
+    ConsentType:
+      type: string
+      enum: [TERMS, PRIVACY, SENSITIVE_HEALTH, FACE_PHOTO, AICC_CONTACT, MARKETING]
+    SkinConcernTag:
+      type: string
+      pattern: "^#.{1,20}$"
+      example: "#탄력·처짐"
+    ReactionTag:
+      type: string
+      pattern: "^#.{1,20}$"
+      example: "#볼패임느낌"
+
+    # ---------------------------------------------------------------- Auth
+    Me:
+      type: object
+      required: [user_id, user_type, nickname, profile_image_url, is_onboarded,
+                 unread_notification_count, active_diary_banner, recent_quote_summary]
+      properties:
+        user_id: { type: string, format: uuid }
+        user_type: { type: string, enum: [GUEST, MEMBER] }
+        nickname: { type: [string, "null"] }
+        profile_image_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+        is_onboarded: { type: boolean }
+        unread_notification_count: { type: integer, minimum: 0 }
+        active_diary_banner:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [diary_id, clinic_name, title, day_offset, today_checkpoint_due, checkpoint_label]
+              properties:
+                diary_id: { type: string, format: uuid }
+                clinic_name: { type: string }
+                title: { type: string }
+                day_offset: { type: integer, minimum: 0, description: 오늘이 시술 후 며칠째인지 }
+                today_checkpoint_due: { type: boolean }
+                checkpoint_label: { type: [string, "null"] }
+        recent_quote_summary:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [report_id, clinic_name, summary]
+              properties:
+                report_id: { type: string, format: uuid }
+                clinic_name: { type: [string, "null"] }
+                summary: { type: string }
+
+    # ---------------------------------------------------------------- Memory
+    PastHistoryInput:
+      type: object
+      additionalProperties: false
+      required: [procedure_raw_name, performed_at]
+      properties:
+        procedure_raw_name: { type: string, minLength: 1, maxLength: 50, example: 슈링크 }
+        performed_at:
+          type: string
+          format: date
+          description: 오늘 또는 과거. "3개월 전쯤" 칩은 프론트가 날짜로 바꿔서 보냄.
+        shot_or_volume: { type: string, maxLength: 30, example: 300샷 }
+        cost: { type: integer, minimum: 0, description: 원 }
+        actual_downtime_days: { type: integer, minimum: 0, maximum: 60 }
+        satisfaction_score: { type: integer, minimum: 1, maximum: 5 }
+        reaction_tags:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/ReactionTag" }
+        memo: { type: string, maxLength: 300 }
+    MemoryCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [past_histories]
+      properties:
+        skin_concerns:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/SkinConcernTag" }
+        pain_sensitivity: { $ref: "#/components/schemas/PainSensitivity" }
+        past_histories:
+          type: array
+          minItems: 0
+          maxItems: 20
+          description: '"받아본 시술 없음" 이면 빈 배열'
+          items: { $ref: "#/components/schemas/PastHistoryInput" }
+    CautionPrinciple:
+      type: object
+      required: [principle_code, principle_name, caused_by, satisfaction_score, tags, related_devices]
+      properties:
+        principle_code: { type: string, example: HIFU }
+        principle_name: { type: string, example: 고강도 집속 초음파(HIFU) }
+        caused_by:
+          type: object
+          required: [history_id, procedure_name, performed_at]
+          properties:
+            history_id: { type: string, format: uuid }
+            procedure_name: { type: string, example: 슈링크 }
+            performed_at: { type: string, format: date }
+        satisfaction_score: { type: [integer, "null"], minimum: 1, maximum: 5 }
+        tags: { type: array, items: { $ref: "#/components/schemas/ReactionTag" } }
+        related_devices: { type: array, items: { type: string }, example: [울쎄라, 슈링크, 리니어지, 브이로] }
+    ActiveCooltime:
+      type: object
+      required: [principle_code, procedure_name, last_performed_at, elapsed_days,
+                 min_interval_days, available_from, remaining_days]
+      properties:
+        principle_code: { type: string, example: BOTULINUM_TOXIN }
+        procedure_name: { type: string, example: 스킨보톡스 }
+        last_performed_at: { type: string, format: date }
+        elapsed_days: { type: integer, minimum: 0 }
+        min_interval_days: { type: integer, minimum: 0 }
+        available_from: { type: string, format: date }
+        remaining_days: { type: integer, minimum: 0 }
+    MemoryHistory:
+      type: object
+      required: [history_id, source, diary_id, procedure_raw_name, catalog_name, principle_code, performed_at]
+      properties:
+        history_id: { type: string, format: uuid }
+        source: { type: string, enum: [MANUAL, DIARY], description: DIARY 면 다이어리 정산에서 자동 생성 }
+        diary_id: { type: [string, "null"], format: uuid }
+        diary_status: { type: [string, "null"], enum: [IN_RECOVERY, SETTLED, null] }
+        procedure_raw_name: { type: string }
+        catalog_name: { type: [string, "null"], description: 표준 이름 매핑 결과 (실패 시 null) }
+        principle_code: { type: [string, "null"] }
+        performed_at: { type: string, format: date }
+        shot_or_volume: { type: [string, "null"] }
+        cost: { type: [integer, "null"] }
+        actual_downtime_days: { type: [integer, "null"] }
+        satisfaction_score: { type: [integer, "null"] }
+        reaction_tags: { type: array, items: { $ref: "#/components/schemas/ReactionTag" } }
+        memo: { type: [string, "null"] }
+    MemoryProfile:
+      type: object
+      required: [personal_recovery_factor, caution_principles, active_cooltimes, histories]
+      properties:
+        saved_count: { type: integer, minimum: 0, description: POST 응답에서만. 이번에 저장한 건수 }
+        personal_recovery_factor:
+          type: number
+          minimum: 0.3
+          maximum: 3.0
+          description: 1.00 = 평균 회복 속도. 클수록 회복이 느림.
+          example: 1.15
+        caution_principles: { type: array, items: { $ref: "#/components/schemas/CautionPrinciple" } }
+        active_cooltimes: { type: array, items: { $ref: "#/components/schemas/ActiveCooltime" } }
+        histories: { type: array, items: { $ref: "#/components/schemas/MemoryHistory" } }
+
+    # ---------------------------------------------------------------- Calendar
+    ScheduleInput:
+      type: object
+      additionalProperties: false
+      required: [title, event_date, importance]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 40, example: 친구 결혼식 참석 }
+        event_date: { type: string, format: date }
+        importance: { $ref: "#/components/schemas/Importance" }
+        memo: { type: [string, "null"], maxLength: 150 }
+    Schedule:
+      type: object
+      required: [schedule_id, title, event_date, importance, memo, is_conflict_with_active_recovery]
+      properties:
+        schedule_id: { type: string, format: uuid }
+        title: { type: string }
+        event_date: { type: string, format: date }
+        importance: { $ref: "#/components/schemas/Importance" }
+        memo: { type: [string, "null"] }
+        is_conflict_with_active_recovery: { type: boolean }
+    CalendarView:
+      type: object
+      required: [from, to, schedules, downtime_spans, checkup_markers]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        schedules: { type: array, items: { $ref: "#/components/schemas/Schedule" } }
+        downtime_spans:
+          type: array
+          items:
+            type: object
+            required: [diary_id, label, start_date, end_date]
+            properties:
+              diary_id: { type: string, format: uuid }
+              label: { type: string, example: "엠보싱·붓기 다운타임 (울쎄라+쥬베룩)" }
+              start_date: { type: string, format: date }
+              end_date: { type: string, format: date }
+        checkup_markers:
+          type: array
+          items:
+            type: object
+            required: [diary_id, checkpoint_id, date, day_offset, label, completed]
+            properties:
+              diary_id: { type: string, format: uuid }
+              checkpoint_id: { type: string, format: uuid }
+              date: { type: string, format: date }
+              day_offset: { $ref: "#/components/schemas/DayOffset" }
+              label: { type: string, example: D+4 촬영 }
+              completed: { type: boolean }
+    ConflictCheck:
+      type: object
+      required: [target_date, is_conflict, active_recovery_end_date, buffer_days_applied, preview_message]
+      properties:
+        target_date: { type: string, format: date }
+        is_conflict: { type: boolean }
+        active_recovery_end_date: { type: [string, "null"], format: date, description: 진행 중 다이어리가 없으면 null }
+        buffer_days_applied: { type: integer, minimum: 0 }
+        preview_message: { type: string, example: "진행 중 시술 회복일(12/13 종료)과 충돌 없음" }
+
+    # ---------------------------------------------------------------- Chat
+    ChatStreamRequest:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        session_id: { type: [string, "null"], format: uuid, description: 없으면 새 세션 }
+        message: { type: string, minLength: 1, maxLength: 2000 }
+        attachment_id: { type: [string, "null"], format: uuid, description: 견적서 사진 (OCR 대상) }
+        planned_procedure_date:
+          type: [string, "null"]
+          format: date
+          description: 없으면 오늘 기준으로 다운타임 시뮬레이션
+        quick_reply_value:
+          type: [string, "null"]
+          maxLength: 100
+          description: slot_elicitation 칩을 눌렀을 때 그 칩의 value (message 에는 칩 라벨)
+    ChatSseEvent:
+      description: SSE 의 `event:` 이름과 `data:` JSON 의 짝
+      oneOf:
+        - type: object
+          required: [event, data]
+          properties:
+            event: { const: session_init }
+            data:
+              type: object
+              required: [session_id, turn_index]
+              properties:
+                session_id: { type: string, format: uuid }
+                turn_index: { type: integer, minimum: 1 }
+        - type: object
+          required: [event, data]
+          properties:
+            event: { const: agent_status }
+            data:
+              type: object
+              required: [step, display_text]
+              properties:
+                step:
+                  type: string
+                  enum: [READING_ATTACHMENT, MAPPING_PROCEDURES, CRAWLING_CLINIC_ENV,
+                         CHECKING_MEMORY, CHECKING_SCHEDULE, WRITING_REPORT]
+                display_text: { type: string, example: "강남 A의원 운영 환경 키워드 및 시술 계보 대조 중..." }
+        - type: object
+          required: [event, data]
+          properties:
+            event: { const: slot_elicitation }
+            data:
+              type: object
+              required: [slot, question, options, allow_free_text]
+              properties:
+                slot:
+                  type: string
+                  enum: [CLINIC_NAME, PROCEDURE_ITEMS, QUOTED_PRICE, PLANNED_DATE, SHOT_OR_VOLUME]
+                question: { type: string, example: "어느 병원 견적인가요?" }
+                options:
+                  type: array
+                  maxItems: 6
+                  items:
+                    type: object
+                    required: [label, value]
+                    properties:
+                      label: { type: string, example: 이번 주 토요일 }
+                      value: { type: string, example: "2026-12-19" }
+                allow_free_text: { type: boolean }
+        - type: object
+          required: [event, data]
+          properties:
+            event: { const: ui_quote_report }
+            data: { $ref: "#/components/schemas/QuoteReport" }
+        - type: object
+          required: [event, data]
+          properties:
+            event: { const: message_delta }
+            data:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, description: 가드레일(진단/처방 표현 차단)을 통과한 토큰 조각 }
+        - type: object
+          required: [event, data]
+          properties:
+            event: { const: done }
+            data:
+              type: object
+              required: [session_id, draft_report_id]
+              properties:
+                session_id: { type: string, format: uuid }
+                draft_report_id:
+                  type: [string, "null"]
+                  format: uuid
+                  description: 있으면 [이 견적으로 예후 다이어리 시작하기] 버튼 노출 (게스트는 로그인 유도)
+        - type: object
+          required: [event, data]
+          properties:
+            event: { const: error }
+            data:
+              type: object
+              required: [code, message]
+              properties:
+                code: { $ref: "#/components/schemas/ErrorCode" }
+                message: { type: string }
+    LayerItem:
+      type: object
+      required: [name, depth_mm, principle]
+      properties:
+        name: { type: string, example: 울쎄라 300샷 }
+        depth_mm: { type: number, example: 4.5 }
+        principle: { type: string, example: 초음파 HIFU }
+    QuoteReport:
+      type: object
+      required: [report_id, created_at, clinic_env, layer_distribution, price_analysis,
+                 memory_warnings, schedule_and_cooltime, disclaimer]
+      properties:
+        report_id: { type: string, format: uuid }
+        session_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        clinic_env:
+          type: object
+          required: [clinic_name, tags, price_verdict_label]
+          properties:
+            clinic_name: { type: [string, "null"] }
+            tags: { type: array, items: { type: string }, example: ["#1인관리실", "#원장직접시술"] }
+            price_verdict_label: { type: string, example: 평균 대비 -8.5% }
+        layer_distribution:
+          type: object
+          required: [has_redundant_overlap, epidermis, dermis, smas]
+          properties:
+            has_redundant_overlap: { type: boolean }
+            epidermis: { type: array, items: { $ref: "#/components/schemas/LayerItem" } }
+            dermis: { type: array, items: { $ref: "#/components/schemas/LayerItem" } }
+            smas: { type: array, items: { $ref: "#/components/schemas/LayerItem" } }
+        price_analysis:
+          type: object
+          required: [quoted_price, regional_avg_sum, diff_rate_percent, verdict]
+          properties:
+            quoted_price: { type: [integer, "null"], minimum: 0 }
+            regional_avg_sum: { type: [integer, "null"], minimum: 0 }
+            diff_rate_percent: { type: [number, "null"] }
+            verdict: { type: string, enum: [CHEAP, REASONABLE, EXPENSIVE, UNKNOWN] }
+        memory_warnings:
+          type: array
+          items:
+            type: object
+            required: [target_item, matched_history_id, matched_past_item, shared_principle, past_tags]
+            properties:
+              target_item: { type: string, example: 울쎄라 }
+              matched_history_id: { type: string, format: uuid }
+              matched_past_item: { type: string, example: 슈링크 (2026-05) }
+              shared_principle: { type: string, example: 초음파(HIFU) }
+              past_tags: { type: array, items: { type: string } }
+        schedule_and_cooltime:
+          type: object
+          required: [downtime_conflicts, cooltime_violations]
+          properties:
+            downtime_conflicts:
+              type: array
+              items:
+                type: object
+                required: [schedule_id, schedule_title, schedule_date, causing_item, expected_downtime, risk_level]
+                properties:
+                  schedule_id: { type: string, format: uuid }
+                  schedule_title: { type: string }
+                  schedule_date: { type: string, format: date }
+                  causing_item: { type: string }
+                  expected_downtime: { type: string, example: "평균 3~4일 (엠보싱)" }
+                  risk_level: { type: string, enum: [SAFE, CAUTION, HIGH_RISK] }
+            cooltime_violations:
+              type: array
+              items:
+                type: object
+                required: [target_item, elapsed_days, recommended_min_days, available_from]
+                properties:
+                  target_item: { type: string }
+                  elapsed_days: { type: integer, minimum: 0 }
+                  recommended_min_days: { type: integer, minimum: 0 }
+                  available_from: { type: string, format: date }
+        disclaimer:
+          type: string
+          description: 화면 하단 고정 문구 (의료법 가드레일)
+          example: 본 정보는 의학적 진단이나 처방이 아니며, 시술 결정은 반드시 의료진과 상담하세요.
+    ChatSessionSummary:
+      type: object
+      required: [session_id, title, last_message_at, latest_report_id]
+      properties:
+        session_id: { type: string, format: uuid }
+        title: { type: [string, "null"] }
+        last_message_at: { type: string, format: date-time }
+        latest_report_id: { type: [string, "null"], format: uuid }
+    ChatMessage:
+      type: object
+      required: [message_id, turn_index, role, content, created_at]
+      properties:
+        message_id: { type: string, format: uuid }
+        turn_index: { type: integer, minimum: 1 }
+        role: { type: string, enum: [USER, ASSISTANT] }
+        content: { type: string }
+        attachment_preview_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+        report_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+    ClinicEnv:
+      type: object
+      required: [clinic_id, clinic_name, tags, discarded_sentence_count, from_cache, expires_at]
+      properties:
+        clinic_id: { type: string, format: uuid }
+        clinic_name: { type: string }
+        tags: { type: array, items: { type: string }, example: ["#1인관리실", "#원장직접시술"] }
+        discarded_sentence_count:
+          type: integer
+          minimum: 0
+          description: 의료법 위반 소지(효과 보장, 비교 광고 등)로 버린 문장 수
+        from_cache: { type: boolean }
+        expires_at: { type: string, format: date-time, description: 캐시 만료 (수집 후 7일) }
+
+    # ---------------------------------------------------------------- Diary
+    DiaryProcedureInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 50, example: 울쎄라 }
+        shot_or_volume: { type: string, maxLength: 30, example: 300샷 }
+        shot_count: { type: integer, minimum: 1, description: 샷당 단가 계산용 }
+        price: { type: integer, minimum: 0 }
+    DiaryCreateRequest:
+      description: 둘 중 하나. 리포트 id 로 만들거나, 직접 입력하거나.
+      oneOf:
+        - title: FromReport
+          type: object
+          additionalProperties: false
+          required: [draft_report_id, performed_at]
+          properties:
+            draft_report_id: { type: string, format: uuid }
+            performed_at: { type: string, format: date }
+            total_paid_cost: { type: integer, minimum: 0, description: 실제 결제액 (견적과 다를 수 있음) }
+        - title: Manual
+          type: object
+          additionalProperties: false
+          required: [clinic_name, performed_at, procedures]
+          properties:
+            clinic_name: { type: string, minLength: 1, maxLength: 60 }
+            title: { type: string, maxLength: 80, description: 없으면 시술명을 이어 붙여 만듦 }
+            performed_at: { type: string, format: date }
+            total_paid_cost: { type: integer, minimum: 0 }
+            procedures:
+              type: array
+              minItems: 1
+              maxItems: 10
+              items: { $ref: "#/components/schemas/DiaryProcedureInput" }
+    CheckpointSummary:
+      type: object
+      required: [checkpoint_id, day_offset, due_date, label, completed]
+      properties:
+        checkpoint_id: { type: string, format: uuid }
+        day_offset: { $ref: "#/components/schemas/DayOffset" }
+        due_date: { type: string, format: date }
+        label: { type: string, example: D+4 엠보싱 소실 확인 촬영일 }
+        completed: { type: boolean }
+    DiaryListItem:
+      type: object
+      required: [diary_id, title, clinic_name, performed_at, status, day_offset, thumbnails,
+                 latest_redness_relief_percent, value_summary]
+      properties:
+        diary_id: { type: string, format: uuid }
+        title: { type: string }
+        clinic_name: { type: string }
+        performed_at: { type: string, format: date }
+        status: { type: string, enum: [IN_RECOVERY, SETTLED] }
+        day_offset: { type: integer, minimum: 0 }
+        thumbnails:
+          type: object
+          required: [d0_url, latest_url]
+          properties:
+            d0_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+            latest_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+        latest_redness_relief_percent: { type: [integer, "null"], minimum: 0, maximum: 100 }
+        value_summary: { type: [string, "null"], description: '정산 완료 시 가성비 한 줄 (예: "월 22만원")' }
+    DiaryList:
+      type: object
+      required: [counts, items, next_cursor]
+      properties:
+        counts:
+          type: object
+          required: [ALL, IN_RECOVERY, SETTLED]
+          properties:
+            ALL: { type: integer, minimum: 0 }
+            IN_RECOVERY: { type: integer, minimum: 0 }
+            SETTLED: { type: integer, minimum: 0 }
+        items: { type: array, items: { $ref: "#/components/schemas/DiaryListItem" } }
+        next_cursor: { type: [string, "null"] }
+    AlignmentMeta:
+      type: object
+      required: [ghost_guide_on, landmark_match_score, yaw_diff_deg]
+      properties:
+        ghost_guide_on: { type: boolean }
+        landmark_match_score: { type: number, minimum: 0, maximum: 1, example: 0.92 }
+        yaw_diff_deg: { type: number, minimum: -90, maximum: 90, example: 1.8 }
+    VisionVerdict:
+      type: object
+      required: [confidence, match_rate_percent, redness_relief_percent, embossing_status, care_precaution, model_version]
+      properties:
+        confidence: { type: string, enum: [HIGH, MEDIUM, LOW] }
+        match_rate_percent: { type: [integer, "null"], minimum: 0, maximum: 100 }
+        redness_relief_percent: { type: [integer, "null"], minimum: 0, maximum: 100 }
+        embossing_status: { type: [string, "null"], example: 양 볼 주사 자국 대부분 소실됨 }
+        care_precaution:
+          type: [string, "null"]
+          description: 병원 안내문 기반 일반 관리 수칙. 진단/처방 표현 금지.
+          example: 가벼운 세안·메이크업 가능, 2주간 사우나·경락 마사지 금지
+        model_version: { type: string, example: mock-v0 }
+    Checkup:
+      type: object
+      required: [checkup_id, checkpoint_id, day_offset, captured_at, photo_purged, images, vision_verdict]
+      properties:
+        checkup_id: { type: string, format: uuid }
+        checkpoint_id: { type: string, format: uuid }
+        day_offset: { $ref: "#/components/schemas/DayOffset" }
+        captured_at: { type: string, format: date-time }
+        photo_purged: { type: boolean, description: 6-5 로 사진만 파기된 경우 true (판독 텍스트는 남음) }
+        images:
+          type: object
+          required: [d0_base_url, current_url, ghost_contour_svg_url]
+          properties:
+            d0_base_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+            current_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+            ghost_contour_svg_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+        vision_verdict:
+          oneOf: [{ $ref: "#/components/schemas/VisionVerdict" }, { type: "null" }]
+    DiaryDetail:
+      type: object
+      required: [diary_id, title, clinic_name, performed_at, status, day_offset, total_paid_cost,
+                 procedures, checkpoints, settlement]
+      properties:
+        diary_id: { type: string, format: uuid }
+        title: { type: string }
+        clinic_name: { type: string }
+        performed_at: { type: string, format: date }
+        status: { type: string, enum: [IN_RECOVERY, SETTLED] }
+        day_offset: { type: integer, minimum: 0 }
+        total_paid_cost: { type: [integer, "null"] }
+        source_report_id: { type: [string, "null"], format: uuid }
+        procedures:
+          type: array
+          items:
+            type: object
+            required: [name, catalog_name, principle_code, shot_or_volume, price]
+            properties:
+              name: { type: string }
+              catalog_name: { type: [string, "null"] }
+              principle_code: { type: [string, "null"] }
+              shot_or_volume: { type: [string, "null"] }
+              price: { type: [integer, "null"] }
+        checkpoints:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/CheckpointSummary"
+              - type: object
+                required: [latest_checkup]
+                properties:
+                  latest_checkup:
+                    oneOf: [{ $ref: "#/components/schemas/Checkup" }, { type: "null" }]
+        settlement:
+          oneOf: [{ $ref: "#/components/schemas/Settlement" }, { type: "null" }]
+    SettleRequest:
+      type: object
+      additionalProperties: false
+      required: [satisfaction_score, expected_duration_months, reaction_tags]
+      properties:
+        satisfaction_score: { type: integer, minimum: 1, maximum: 5 }
+        expected_duration_months: { type: integer, minimum: 1, maximum: 24 }
+        actual_downtime_days: { type: integer, minimum: 0, maximum: 60 }
+        reaction_tags:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/ReactionTag" }
+          example: ["#볼패임없음", "#속건조개선"]
+    Settlement:
+      type: object
+      required: [diary_id, settled_at, monthly_cost, cost_per_shot, efficiency_summary,
+                 memory_synced, history_id, personal_recovery_factor]
+      properties:
+        diary_id: { type: string, format: uuid }
+        settled_at: { type: string, format: date-time }
+        monthly_cost: { type: [integer, "null"], description: 총 결제액 ÷ 기대 유지 개월. 결제액이 없으면 null, example: 220000 }
+        cost_per_shot: { type: [integer, "null"], description: 샷 수를 아는 경우만, example: 3230 }
+        efficiency_summary: { type: string, example: 지난 슈링크 대비 월 비용 18% 낮음 }
+        memory_synced: { type: boolean }
+        history_id: { type: string, format: uuid }
+        personal_recovery_factor: { type: number, example: 1.15 }
+
+    # ---------------------------------------------------------------- MyPage
+    SkinPreferences:
+      type: object
+      required: [skin_concerns, pain_sensitivity, personal_recovery_factor, total_history_count]
+      properties:
+        skin_concerns: { type: array, maxItems: 3, items: { $ref: "#/components/schemas/SkinConcernTag" } }
+        pain_sensitivity: { oneOf: [{ $ref: "#/components/schemas/PainSensitivity" }, { type: "null" }] }
+        personal_recovery_factor: { type: number, readOnly: true }
+        total_history_count: { type: integer, minimum: 0, readOnly: true }
+    NotificationSettings:
+      type: object
+      required: [checkup_dday_reminder, aicc_outbound_happycall, cooltime_ready_alert]
+      properties:
+        checkup_dday_reminder: { type: boolean }
+        aicc_outbound_happycall: { type: boolean }
+        cooltime_ready_alert: { type: boolean }
+    MySettings:
+      type: object
+      required: [profile, skin_preferences, notifications, privacy_status]
+      properties:
+        profile:
+          type: object
+          required: [user_id, nickname, email, profile_image_url, auth_providers]
+          properties:
+            user_id: { type: string, format: uuid }
+            nickname: { type: [string, "null"] }
+            email: { type: [string, "null"], format: email, description: 카카오는 이메일 동의를 안 하면 null }
+            profile_image_url: { oneOf: [{ $ref: "#/components/schemas/SignedUrl" }, { type: "null" }] }
+            auth_providers:
+              type: array
+              description: 연결된 로그인 수단 (여러 개일 수 있음)
+              items: { $ref: "#/components/schemas/AuthProvider" }
+        skin_preferences: { $ref: "#/components/schemas/SkinPreferences" }
+        notifications: { $ref: "#/components/schemas/NotificationSettings" }
+        privacy_status:
+          type: object
+          required: [stored_face_photo_count, signed_url_ttl_seconds, consents]
+          properties:
+            stored_face_photo_count: { type: integer, minimum: 0 }
+            signed_url_ttl_seconds: { type: integer, const: 600 }
+            consents: { type: array, items: { $ref: "#/components/schemas/Consent" } }
+    PreferencesPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        skin_concerns:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/SkinConcernTag" }
+        pain_sensitivity: { $ref: "#/components/schemas/PainSensitivity" }
+        notifications:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            checkup_dday_reminder: { type: boolean }
+            aicc_outbound_happycall: { type: boolean }
+            cooltime_ready_alert: { type: boolean }
+    Consent:
+      type: object
+      required: [consent_type, policy_version, granted, recorded_at]
+      properties:
+        consent_type: { $ref: "#/components/schemas/ConsentType" }
+        policy_version: { type: string }
+        granted: { type: boolean }
+        recorded_at: { type: string, format: date-time }
+    Notification:
+      type: object
+      required: [notification_id, kind, title, body, diary_id, read, created_at]
+      properties:
+        notification_id: { type: string, format: uuid }
+        kind: { type: string, enum: [CHECKUP_DUE, COOLTIME_READY, AICC_REPLY, SYSTEM] }
+        title: { type: string }
+        body: { type: [string, "null"] }
+        diary_id: { type: [string, "null"], format: uuid }
+        read: { type: boolean }
+        created_at: { type: string, format: date-time }
+    ExportBundle:
+      type: object
+      required: [exported_at, user_id, skin_preferences, histories, diaries, schedules]
+      properties:
+        exported_at: { type: string, format: date-time }
+        user_id: { type: string, format: uuid }
+        skin_preferences: { $ref: "#/components/schemas/SkinPreferences" }
+        histories: { type: array, items: { $ref: "#/components/schemas/MemoryHistory" } }
+        diaries:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/DiaryDetail"
+            description: 이미지 URL 필드는 모두 null 로 내보냄
+        schedules: { type: array, items: { $ref: "#/components/schemas/Schedule" } }
+
+    # ---------------------------------------------------------------- AICC
+    TriageResult:
+      type: object
+      required: [triage_status, detected_red_flags, ai_auto_reply_allowed, patient_reply, escalation_ticket]
+      properties:
+        triage_status: { type: string, enum: [NORMAL, WATCH, CRITICAL_ESCALATION] }
+        detected_red_flags: { type: array, items: { type: string }, example: ["물집(수포)", "화끈거림"] }
+        ai_auto_reply_allowed: { type: boolean }
+        patient_reply:
+          type: string
+          example: 말씀해주신 수포 증상은 의료진 확인이 필요합니다. AI 자동 안내를 중단하고 시술 병원 전담 데스크로 증상 요약을 즉시 전달했습니다.
+        escalation_ticket:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [ticket_id, clinic_name, priority]
+              properties:
+                ticket_id: { type: string, format: uuid }
+                clinic_name: { type: string }
+                priority: { type: string, enum: [URGENT, HIGH, NORMAL] }

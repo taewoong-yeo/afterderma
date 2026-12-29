@@ -35,3 +35,30 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+
+  api-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Lint OpenAPI
+        run: npx -y @redocly/cli@2 lint --config docs/api/redocly.yaml docs/api/openapi.yaml
+
+  database:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      # 실제 Supabase Postgres 이미지(auth/storage 스키마 포함)를 띄우고 migrations/*.sql 을 적용한다
+      - name: Start local Supabase database and apply migrations
+        run: supabase db start
+      - name: RLS / cascade smoke test
+        run: >
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          -v ON_ERROR_STOP=1 -f supabase/tests/rls_smoke.sql
+      - name: Lint database functions
+        run: supabase db lint --fail-on error
