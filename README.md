@@ -6,8 +6,20 @@ AfterDerma - 피부 시술 이력 기억과 경과 사진 트래킹 AI 상담 �
 afterderma/
 ├── frontend/   React + Vite + TypeScript (Vercel 배포용)
 ├── backend/    FastAPI (Supabase 토큰 검증)
+├── supabase/   DB 설계 (마이그레이션 SQL, 로컬 검증용 테스트) - 아직 호스팅 프로젝트에 적용 안 함
 └── docs/       문서 (로그인 흐름 설명: docs/auth-flow.md)
 ```
+
+### API / DB 설계 문서 (설계 단계)
+
+| 문서 | 내용 |
+| --- | --- |
+| [docs/api/review.md](docs/api/review.md) | 명세 리뷰: 문제점, 위험(개인정보·의료법·크롤링), 오너 질문 목록 |
+| [docs/api/spec-changes.md](docs/api/spec-changes.md) | 명세 v0 에서 무엇을 왜 바꿨는지 (전/후 표) |
+| [docs/api/decisions.md](docs/api/decisions.md) | 결정됨 / 결정 대기 목록 |
+| [docs/api/openapi.yaml](docs/api/openapi.yaml) | 전체 API 명세 (OpenAPI 3.1). https://editor.swagger.io 에 붙여 넣으면 보기 좋습니다 |
+| [docs/db/erd.md](docs/db/erd.md) | ERD 와 테이블 설명, RLS, Storage, 검증 방법 |
+| [docs/api/spec-v0-original.md](docs/api/spec-v0-original.md) | 오너 명세 원본 (보관용) |
 
 처음이라면 [docs/auth-flow.md](docs/auth-flow.md) 를 먼저 읽어 보세요. 로그인이 어떤 순서로 동작하는지 하나씩 설명해 두었습니다.
 

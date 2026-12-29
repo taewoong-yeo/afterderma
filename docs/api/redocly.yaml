@@ -1,0 +1,7 @@
+# Redocly CLI 설정: npx @redocly/cli lint --config docs/api/redocly.yaml docs/api/openapi.yaml
+extends:
+  - recommended
+rules:
+  info-license: off            # 비공개 서비스라 라이선스 표기 없음
+  no-server-example.com: off   # 로컬 서버 주소(localhost)를 일부러 적어 둠
+  no-unused-components: off    # ChatSseEvent 는 x-sse-events 확장 필드에서만 참조
