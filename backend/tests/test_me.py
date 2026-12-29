@@ -108,3 +108,23 @@ def test_cors_preflight_allows_frontend(client):
     )
     assert res.status_code == 200
     assert res.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_cors_settings_from_env(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setenv("CORS_ORIGINS", " http://localhost:5173 , https://afterderma.vercel.app/ ,")
+    monkeypatch.setenv("CORS_ORIGIN_REGEX", r"^https://afterderma-[a-z0-9-]+\.vercel\.app$")
+    settings = Settings(_env_file=None)
+    assert settings.cors_origin_list == ["http://localhost:5173", "https://afterderma.vercel.app"]
+    assert settings.cors_origin_regex.startswith("^https://")
+
+
+def test_health_and_cors_preflight(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    res = client.options(
+        "/me",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert res.status_code == 200
+    assert res.headers["access-control-allow-origin"] == "http://localhost:5173"
