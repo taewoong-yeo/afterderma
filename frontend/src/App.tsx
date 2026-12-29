@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 import { useAuth } from './auth/context'
 import { Header } from './components/Header'
-import { ChatArea } from './components/ChatArea'
 import { LoginModal } from './components/LoginModal'
+import { ChatPage } from './chat/ChatPage'
 import { MemberOnly } from './components/MemberOnly'
 import { DiaryListPage } from './diary/DiaryListPage'
 import { DiaryNewPage } from './diary/DiaryNewPage'
@@ -48,7 +48,7 @@ export default function App() {
         </section>
       </main>
     )
-  } else page = <ChatArea onLoginRequest={openLogin} />
+  } else page = <ChatPage onLoginRequest={openLogin} />
 
   return (
     <div className="app">

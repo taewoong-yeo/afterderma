@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import errors
 from app.config import get_settings
-from app.routers import diaries, me
+from app.routers import chat, diaries, me
 
 API_PREFIX = "/api/v1"
 
@@ -26,6 +26,7 @@ app.add_middleware(
 
 app.include_router(me.router, prefix=API_PREFIX)
 app.include_router(diaries.router, prefix=API_PREFIX)
+app.include_router(chat.router, prefix=API_PREFIX)
 
 
 @app.get("/health")
