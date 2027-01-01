@@ -2,6 +2,9 @@
 
 > 실제 SQL: [`supabase/migrations/20261229000000_init.sql`](../../supabase/migrations/20261229000000_init.sql)
 > 아직 **호스팅 Supabase 에는 적용하지 않았습니다.** 로컬 Postgres 에서만 검증했습니다 (맨 아래 "검증 방법").
+>
+> 함께 보기: [tables.md](tables.md) (테이블별 용도·쓰는 API·정리 후보) · [queries.md](queries.md) (앱이 날리는 쿼리와 맞는 인덱스) ·
+> [performance.md](performance.md) (인덱스 전/후 실측, 인덱스 추가 마이그레이션 `20270101000000_query_indexes.sql`)
 
 ## 한눈에 보기
 
