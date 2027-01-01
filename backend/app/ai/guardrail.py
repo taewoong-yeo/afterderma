@@ -9,6 +9,7 @@
 """
 
 import re
+from collections.abc import Iterable, Iterator
 
 DISCLAIMER = "본 정보는 의학적 진단이나 처방이 아니며, 시술 결정은 반드시 의료진과 상담하세요."
 
@@ -50,3 +51,20 @@ def sanitize(text: str) -> str:
     for pattern, replacement in _OUTPUT_REWRITES:
         text = pattern.sub(replacement, text)
     return text
+
+
+def sanitize_stream(chunks: Iterable[str]) -> Iterator[str]:
+    """LLM 이 글자 조각으로 흘려보내는 답을 문장 단위로 모아서 거른다.
+
+    조각 단위로 거르면 "진단합" + "니다" 처럼 금지 표현이 두 조각에 걸쳐 빠져나간다.
+    그래서 문장 끝(. ? ! 줄바꿈)이 나올 때까지 모았다가 sanitize() 후 내보낸다.
+    """
+    buf = ""
+    for chunk in chunks:
+        buf += chunk
+        cut = max(buf.rfind(ch) for ch in ".?!\n")
+        if cut >= 0:
+            out, buf = buf[: cut + 1], buf[cut + 1 :]
+            yield sanitize(out)
+    if buf:
+        yield sanitize(buf)

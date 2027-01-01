@@ -12,7 +12,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import date, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import StreamingResponse
@@ -20,11 +20,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.provider import AIProvider, get_provider
 from app.ai.quote_mock import QuoteContext, Slots
-from app.auth import CurrentUser, User
+from app.auth import GUEST_DENIED_MESSAGE, CurrentUser, User
 from app.catalog import Catalog
 from app.common import SIGNED_URL_TTL, decode_cursor, encode_cursor
 from app.config import Settings, get_settings
-from app.errors import not_found
+from app.errors import ApiError, not_found
 from app.images import clean_image, read_upload
 from app.ratelimit import enforce
 from app.routers.diaries import stored_recovery_factor
@@ -230,6 +230,7 @@ def stream_chat(
                 limit=1,
             )
             meta = last[0]["metadata"] if last else {}
+            history = _history(db, sid, turn) if provider.name != "mock" else []
             ctx = QuoteContext(
                 message=body.message,
                 quick_reply_value=body.quick_reply_value,
@@ -240,6 +241,9 @@ def stream_chat(
                 today=today_kst(),
                 catalog=Catalog.load(db, with_rules=True),
                 is_guest=user.is_guest,
+                db=db,
+                user_id=user.id,
+                history=history,
                 **({} if user.is_guest else _member_context(user)),
             )
             result = provider.chat_turn(ctx, has_attachment=attachment is not None)
@@ -269,11 +273,18 @@ def stream_chat(
                 yield sse("ui_quote_report", report_view(row))
 
             # 슬롯 질문은 slot_elicitation 이벤트의 question 으로 보여 주므로 글자 스트림은 생략한다.
-            if not result.slot_elicitation:
+            if result.text_stream is not None:
+                # LLM 공급자: 모델이 만드는 대로 바로 흘려보낸다 (다 읽으면 result.text 가 채워진다)
+                for piece in result.text_stream:
+                    yield sse("message_delta", {"text": piece})
+            elif not result.slot_elicitation:
                 for piece in _chunks(result.text):
                     yield sse("message_delta", {"text": piece})
                     if delay:
                         time.sleep(delay)
+            # 행동 도구가 만든 확인 카드. 사용자가 확인해야 저장된다 (POST .../actions/{action_id})
+            for action in result.pending_actions:
+                yield sse("ui_pending_action", {"session_id": sid, **_action_view(action)})
 
             db.insert(
                 "chat_messages",
@@ -287,6 +298,12 @@ def stream_chat(
                         "slots": result.slots.to_dict(),
                         "slot_elicitation": result.slot_elicitation,
                         "report_id": report_id,
+                        **(
+                            {"pending_actions": result.pending_actions}
+                            if result.pending_actions
+                            else {}
+                        ),
+                        **({"ai": result.ai_meta} if result.ai_meta else {}),
                     },
                 },
             )
@@ -312,6 +329,87 @@ def stream_chat(
         # 프록시가 모아서 보내지 않도록(버퍼링 끄기) 알려 준다.
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def _history(db, sid: str, turn: int) -> list[dict]:
+    """같은 세션의 지난 대화(최근 6개). LLM 이 앞 내용을 기억하게 한다."""
+    if turn <= 1:
+        return []
+    rows = db.select(
+        "chat_messages",
+        [("session_id", "eq", sid), ("turn_index", "lt", turn)],
+        columns="turn_index,role,content",
+        order=[("turn_index", True)],
+        limit=6,
+    )
+    rows.sort(key=lambda m: (m["turn_index"], m["role"] != "USER"))
+    out = [
+        {"role": "user" if m["role"] == "USER" else "assistant", "content": m["content"]}
+        for m in rows
+        if m.get("content")
+    ]
+    while out and out[0]["role"] != "user":  # 첫 메시지는 user 여야 한다
+        out.pop(0)
+    return out
+
+
+def _action_view(action: dict) -> dict:
+    return {k: action[k] for k in ("action_id", "type", "title", "payload", "status")}
+
+
+# ------------------------------------------------------------------ 확인 카드 처리
+
+
+class ActionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["CONFIRM", "DECLINE"]
+
+
+@router.post("/chat/sessions/{session_id}/actions/{action_id}")
+def decide_action(session_id: uuid.UUID, action_id: uuid.UUID, body: ActionDecision, user: User):
+    """AI 가 만든 기록 초안을 사용자가 확인(저장)하거나 거절한다.
+
+    AI 는 기록을 직접 쓰지 않는다. 여기서 **사용자 토큰**으로 저장하므로 RLS 가 본인 행만 허용한다.
+    """
+    db = user.db
+    rows = db.select(
+        "chat_messages",
+        [("session_id", "eq", str(session_id)), ("role", "eq", "ASSISTANT")],
+        columns="id,metadata",
+        order=[("turn_index", True)],
+        limit=50,
+    )
+    for msg in rows:
+        meta = msg.get("metadata") or {}
+        actions = meta.get("pending_actions") or []
+        action = next((a for a in actions if a.get("action_id") == str(action_id)), None)
+        if action is not None:
+            break
+    else:
+        raise not_found("확인할 기록 초안을 찾을 수 없습니다.")
+    if action["status"] != "PENDING":
+        raise ApiError(409, "INVALID_PARAMETER", "이미 처리한 기록 초안입니다.")
+
+    result: dict[str, Any] = {}
+    if body.decision == "CONFIRM":
+        if user.is_guest:
+            raise ApiError(403, "GUEST_ACCESS_DENIED", GUEST_DENIED_MESSAGE)
+        if action["type"] == "CREATE_DIARY":
+            from app.routers.diaries import create_diary
+
+            result = create_diary(user, dict(action["payload"]))
+        elif action["type"] == "ADD_MEMORY_HISTORY":
+            row = db.insert(
+                "memory_histories",
+                {"user_id": user.id, "source": "MANUAL", **action["payload"]},
+            )[0]
+            result = {"history_id": row["id"]}
+        else:
+            raise ApiError(400, "INVALID_PARAMETER", "알 수 없는 기록 초안입니다.")
+    action["status"] = "CONFIRMED" if body.decision == "CONFIRM" else "DECLINED"
+    db.update("chat_messages", {"metadata": meta}, [("id", "eq", msg["id"])])
+    return {"action_id": str(action_id), "status": action["status"], **result}
 
 
 # ------------------------------------------------------------------ 목록 / 메시지 / 리포트

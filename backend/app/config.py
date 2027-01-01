@@ -31,11 +31,26 @@ class Settings(BaseSettings):
     # 채팅 mock 이 글자 조각 사이에 쉬는 시간(ms). 스트리밍처럼 보이게 하려는 것. 테스트에서는 0.
     chat_stream_delay_ms: int = 25
 
+    # ---- AI (docs/ai/README.md) -------------------------------------------------
+    # mock = 규칙 기반(키 불필요, 기본값이라 운영은 바뀌지 않는다) / claude = Anthropic Claude API
+    ai_provider: str = "mock"
+    # 🔒 Anthropic API 키. console.anthropic.com > API Keys. 절대 커밋하지 않는다.
+    anthropic_api_key: str = ""
+    ai_model: str = "claude-opus-5-5"
+    ai_effort: str = "low"  # low | medium | high. 채팅은 짧은 답이 중요해서 low
+    ai_context_strategy: str = "summary+tools+rag"
+    # 🔒 Voyage AI 키 (임베딩, 의미 검색). 없으면 키워드 검색만 쓴다.
+    voyage_api_key: str = ""
+    ai_embedding_model: str = "voyage-4"
+    ai_rag_mode: str = "hybrid"  # keyword | semantic | hybrid
+
     @field_validator(
         "supabase_url",
         "supabase_publishable_key",
         "supabase_secret_key",
         "supabase_jwt_secret",
+        "anthropic_api_key",
+        "voyage_api_key",
         mode="before",
     )
     @classmethod

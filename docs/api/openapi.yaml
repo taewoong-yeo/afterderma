@@ -488,6 +488,55 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /chat/sessions/{session_id}/actions/{action_id}:
+    post:
+      tags: [Chat]
+      operationId: decideChatAction
+      x-status: proposed
+      summary: AI 기록 초안(확인 카드) 저장 또는 거절 (AI_PROVIDER=claude 전용)
+      description: |
+        `ui_pending_action` 이벤트로 받은 초안을 사용자가 확인한다. `CONFIRM` 이면 **사용자 토큰**으로 저장한다
+        (RLS 적용). 한 번 처리한 초안은 다시 처리할 수 없다(409). 게스트는 저장할 수 없다(403).
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: action_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [CONFIRM, DECLINE] }
+      responses:
+        "200":
+          description: 처리 결과. 저장했으면 만든 행의 id 가 함께 온다.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [action_id, status]
+                properties:
+                  action_id: { type: string, format: uuid }
+                  status: { type: string, enum: [CONFIRMED, DECLINED] }
+                  diary_id: { type: string, format: uuid }
+                  checkpoints: { type: array, items: { type: object } }
+                  history_id: { type: string, format: uuid }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /quote-reports/{report_id}:
     get:
       tags: [Chat]
@@ -1539,7 +1588,8 @@ components:
                 step:
                   type: string
                   enum: [READING_ATTACHMENT, MAPPING_PROCEDURES, CRAWLING_CLINIC_ENV,
-                         CHECKING_MEMORY, CHECKING_SCHEDULE, WRITING_REPORT]
+                         CHECKING_MEMORY, CHECKING_SCHEDULE, WRITING_REPORT, THINKING]
+                  description: "`THINKING` = LLM 공급자(AI_PROVIDER=claude)가 견적 외 질문에 답을 준비하는 중"
                 display_text: { type: string, example: "강남 A의원 운영 환경 키워드 및 시술 계보 대조 중..." }
         - type: object
           required: [event, data]
@@ -1580,6 +1630,11 @@ components:
         - type: object
           required: [event, data]
           properties:
+            event: { const: ui_pending_action }
+            data: { $ref: "#/components/schemas/PendingAction" }
+        - type: object
+          required: [event, data]
+          properties:
             event: { const: done }
             data:
               type: object
@@ -1602,6 +1657,22 @@ components:
                   $ref: "#/components/schemas/ErrorCode"
                   description: 스트림 중 AI 공급자 실패는 `AI_UNAVAILABLE`, 그 밖의 서버 오류는 `INTERNAL_ERROR`
                 message: { type: string }
+    PendingAction:
+      type: object
+      description: |
+        AI 가 대화에서 만든 **기록 초안** (확인 카드). AI 는 직접 저장하지 않는다.
+        사용자가 [저장] 을 누르면 `POST /chat/sessions/{session_id}/actions/{action_id}` 로 확정한다.
+      required: [session_id, action_id, type, title, payload, status]
+      properties:
+        session_id: { type: string, format: uuid }
+        action_id: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [CREATE_DIARY, ADD_MEMORY_HISTORY]
+          description: "`CREATE_DIARY` 의 payload 는 `POST /diaries` 직접 입력 본문과 같은 모양"
+        title: { type: string, example: "다이어리 만들기: 리쥬란 2cc" }
+        payload: { type: object, additionalProperties: true }
+        status: { type: string, enum: [PENDING, CONFIRMED, DECLINED] }
     LayerItem:
       type: object
       required: [name, depth_mm, principle]

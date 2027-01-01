@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -95,6 +96,12 @@ class QuoteContext:
     recent_diaries: list[dict] = field(default_factory=list)  # 회복 중 다이어리 + procedures
     schedules: list[dict] = field(default_factory=list)
     recovery_factor: float = 1.0
+    # LLM 공급자(ClaudeProvider)용: 사용자 토큰 DB(도구 실행, RLS 적용), 같은 세션의 지난 대화
+    db: Any = None
+    user_id: str | None = None
+    history: list[dict] = field(
+        default_factory=list
+    )  # [{"role": "user"|"assistant", "content": str}]
 
 
 @dataclass
@@ -105,6 +112,11 @@ class ChatTurn:
     slot_elicitation: dict | None = None
     report: dict | None = None  # report_id/session_id/created_at 를 뺀 QuoteReport + _meta
     summary: str | None = None
+    # LLM 공급자만 채운다. text_stream 이 있으면 라우터가 이것을 흘려보내고, 다 읽은 뒤 text 가 채워진다.
+    text_stream: Iterator[str] | None = None
+    # 확인 카드(행동 도구의 초안). 사용자가 확인해야 저장된다.
+    pending_actions: list[dict] = field(default_factory=list)
+    ai_meta: dict | None = None  # 모델, 전략, 토큰 사용량 (비용 추적)
 
 
 # ------------------------------------------------------------------ 슬롯 뽑기

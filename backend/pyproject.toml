@@ -4,12 +4,14 @@ version = "0.1.0"
 description = "AfterDerma API (FastAPI)"
 requires-python = ">=3.11"
 dependencies = [
+    "anthropic>=2.25.0",
     "fastapi>=0.168.3",
     "httpx>=0.29.0",
     "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
     "python-multipart>=0.0.37",
+    "pyyaml>=6.0.5",
     "uvicorn[standard]>=0.58.0",
 ]
 
