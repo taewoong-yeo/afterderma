@@ -31,11 +31,27 @@ class Settings(BaseSettings):
     # 채팅 mock 이 글자 조각 사이에 쉬는 시간(ms). 스트리밍처럼 보이게 하려는 것. 테스트에서는 0.
     chat_stream_delay_ms: int = 25
 
+    # ---- AI (docs/ai/README.md) -------------------------------------------------
+    # mock = 규칙 기반(키 불필요, 기본값이라 운영은 바뀌지 않는다) / gemini = Google Gemini API
+    ai_provider: str = "mock"
+    # 🔒 Gemini API 키 (aistudio.google.com > Get API key). 채팅과 임베딩 둘 다 이 키 하나로. 절대 커밋하지 않는다.
+    gemini_api_key: str = Field(
+        default="", validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY")
+    )
+    ai_model: str = "gemini-3.5-flash-lite"  # 비교용 gemini-helium (docs/ai/README.md 2-4)
+    ai_effort: str = "low"  # Gemini thinking_level: minimal | low | medium | high. 채팅은 low
+    ai_context_strategy: str = "summary+tools+rag"
+    ai_embedding_model: str = "gemini-embedding-2"
+    ai_rag_mode: str = (
+        "semantic"  # keyword | semantic | hybrid (semantic 이 실패하면 keyword 로 대신)
+    )
+
     @field_validator(
         "supabase_url",
         "supabase_publishable_key",
         "supabase_secret_key",
         "supabase_jwt_secret",
+        "gemini_api_key",
         mode="before",
     )
     @classmethod
@@ -45,6 +61,12 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             value = value.strip().strip("\"'").strip()
         return value
+
+    @field_validator("gemini_api_key", mode="after")
+    @classmethod
+    def _placeholder_key(cls, value: str) -> str:
+        # .env 에 "여기에_키_붙여넣기" 같은 안내 문구가 남아 있으면 "키 없음" 으로 본다 (진짜 키는 ASCII 만)
+        return value if value.isascii() and len(value) >= 20 else ""
 
     @property
     def issuer(self) -> str:

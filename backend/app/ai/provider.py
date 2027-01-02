@@ -12,9 +12,13 @@ MockProvider 규칙
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
+
+from fastapi import Depends
 
 from app.ai.quote_mock import ChatTurn, QuoteContext, mock_ocr, plan_turn
+from app.config import Settings, get_settings
+from app.errors import ApiError
 
 MOCK_MODEL_VERSION = "mock-v0"
 
@@ -113,5 +117,16 @@ def _care_text(inp: VisionInput) -> str | None:
     return "가벼운 세안·메이크업은 병원 안내에 따라 하고, 2주간 사우나·강한 마사지는 피하세요."
 
 
-def get_provider() -> AIProvider:
+def get_provider(settings: Annotated[Settings, Depends(get_settings)]) -> AIProvider:
+    """AI_PROVIDER 환경 변수로 고른다. 기본은 mock (운영 동작이 바뀌지 않게)."""
+    if settings.ai_provider == "gemini":
+        if not settings.gemini_api_key:
+            raise ApiError(
+                503,
+                "AI_UNAVAILABLE",
+                "AI_PROVIDER=gemini 인데 GEMINI_API_KEY 가 설정되지 않았습니다.",
+            )
+        from app.ai.gemini_provider import GeminiProvider
+
+        return GeminiProvider(settings)
     return MockProvider()

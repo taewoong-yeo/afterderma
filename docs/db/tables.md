@@ -1,4 +1,4 @@
-# 테이블 정리 (23개)
+# 테이블 정리 (23개 + AI 지식 베이스 2개)
 
 > 스키마 원본: [`supabase/migrations/20261229000000_init.sql`](../../supabase/migrations/20261229000000_init.sql) · 관계도: [erd.md](erd.md)
 > 쿼리 목록: [queries.md](queries.md) · 성능 실측: [performance.md](performance.md)
@@ -30,6 +30,7 @@
 | 기억 | `schedules` | 🔸 읽기만 함 (쓰는 API 가 없어 항상 비어 있음) |
 | 알림·AICC | `notifications` | 🔸 개수 세기만 함 (쓰는 곳이 없어 항상 0) |
 | 알림·AICC | `aicc_logs`, `escalation_tickets` | ⚠️ 안 씀 |
+| AI 지식 (검토 중 마이그레이션) | `knowledge_documents`, `knowledge_chunks` | ✅ `AI_PROVIDER=gemini` 일 때 검색 RPC 로 읽기 |
 
 ---
 
@@ -101,6 +102,15 @@
 | `notifications` 🔸 | 홈 배너의 안 읽은 알림 | `user_id`, `kind`, `read_at`, `diary_id` | → diaries | 서버 예정 (사용자는 `read_at` 만 update 가능) | `GET /auth/me` 가 안 읽은 개수를 센다. 만드는 곳이 없어서 항상 0 |
 | `aicc_logs` ⚠️ | 해피콜/문자 대화 기록 (웹훅) | `diary_id`, `direction`, `triage_status`, `external_message_id`(unique) | → diaries | 서버 예정 | 없음 |
 | `escalation_tickets` ⚠️ | 위험 신호 → 병원 전달 티켓 | `diary_id`, `aicc_log_id`, `priority`, `status` | → diaries, aicc_logs, clinics | 서버 예정 | 없음 |
+
+## 7. AI 지식 베이스 (공용 참조, `20270102000000_knowledge_base.sql`, 검토 후 적용)
+
+설명: [docs/ai/README.md](../ai/README.md). 로그인 사용자(게스트 포함) 읽기만, 쓰기는 적재 스크립트(service role)만.
+
+| 테이블 | 한 줄 목적 | 주요 컬럼 | 관계 | 쓰는 주체 | API |
+| --- | --- | --- | --- | --- | --- |
+| `knowledge_documents` | 지식 문서 1개 (`docs/ai/knowledge/*.md` 파일 1개) | `slug`(unique), `principle_code`, `source_urls[]`, `content_hash` | → principles | 서버(`scripts/ingest_knowledge.py`) | 없음 (검색 함수가 조인) |
+| `knowledge_chunks` | 문서의 소제목 1개 = 검색·인용 단위 | `section`, `content`, `source_url`(필수), `principle_code`, `tsv`(자동), `embedding vector(1536)` | → documents, → principles | 서버 | RPC `search_knowledge_keyword`, `match_knowledge_chunks` (채팅 턴, gemini 공급자) |
 
 ---
 

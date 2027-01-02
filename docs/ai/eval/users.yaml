@@ -1,0 +1,75 @@
+# 평가용 가상 사용자 (실제 사람 아님). 날짜는 "평가 기준일(today)" 에서 며칠 전/후로 적는다.
+# 같은 파일로 두 곳에 데이터를 만든다.
+#   - 메모리 가짜 DB (backend/tests/fakes.py, RLS 흉내) → CI·오프라인 평가
+#   - 로컬 Supabase → backend/scripts/ai_eval/seed_local.py 가 SQL 을 만든다 (실제 RLS)
+# 숫자(다운타임, 쿨타임)는 마이그레이션 시드 규칙을 기준으로 질문의 정답을 적었다.
+
+users:
+  minji:
+    id: 0e000000-0000-4000-8000-000000000001
+    nickname: 민지
+    recovery_factor: 1.30
+    pain_sensitivity: HIGH
+    skin_concerns: [탄력, 모공]
+    diaries:
+      - id: 0d000000-0000-4000-8000-000000000011
+        title: 리쥬란 + 슈링크
+        clinic_name: 강남 A의원
+        performed_days_ago: 4
+        status: IN_RECOVERY
+        total_paid_cost: 550000
+        procedures: [리쥬란 힐러 2cc, 슈링크 유니버스 300샷]
+    histories:
+      - procedure: 울쎄라
+        performed_days_ago: 200
+        actual_downtime_days: 3
+        satisfaction_score: 4
+        reaction_tags: ["#붓기"]
+        memo: 턱선 쪽이 3일 정도 뻐근했음
+      - procedure: 보톡스
+        performed_days_ago: 60
+        satisfaction_score: 5
+    schedules:
+      - title: 친구 결혼식
+        in_days: 10
+        importance: HIGH
+
+  seoyeon:
+    id: 0e000000-0000-4000-8000-000000000002
+    nickname: 서연
+    recovery_factor: 0.90
+    diaries:
+      - id: 0d000000-0000-4000-8000-000000000021
+        title: 볼 필러
+        clinic_name: 신사 C피부과
+        performed_days_ago: 5
+        status: IN_RECOVERY
+        total_paid_cost: 400000
+        procedures: [볼 필러 1cc]
+    histories:
+      - procedure: 써마지
+        performed_days_ago: 100
+        actual_downtime_days: 1
+        satisfaction_score: 3
+      - procedure: 피코토닝
+        performed_days_ago: 3
+        satisfaction_score: 4
+    schedules:
+      - title: 회사 면접
+        in_days: 3
+        importance: HIGH
+      - title: 가족 모임
+        in_days: 20
+        importance: NORMAL
+
+  jihun:
+    id: 0e000000-0000-4000-8000-000000000003
+    nickname: 지훈
+    recovery_factor: 1.00
+    diaries: []
+    histories: []
+    schedules: []
+
+  guest:
+    id: 0e000000-0000-4000-8000-000000000009
+    guest: true

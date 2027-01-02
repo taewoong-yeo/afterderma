@@ -77,6 +77,8 @@ class Db(Protocol):
 
     def delete(self, table: str, filters: Sequence[Filter]) -> list[dict[str, Any]]: ...
 
+    def rpc(self, fn: str, params: dict[str, Any]) -> list[dict[str, Any]]: ...
+
 
 class Storage(Protocol):
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None: ...
@@ -244,6 +246,14 @@ class PostgrestDb:
             self._url(table),
             params=_filter_params(filters),
             headers={**self._headers, "Prefer": "return=representation"},
+        )
+        self._check(res)
+        return res.json()
+
+    def rpc(self, fn, params):
+        """DB 함수 호출 (POST /rest/v1/rpc/<fn>). 사용자 토큰이면 함수 안의 조회에도 RLS 가 적용된다."""
+        res = self.http.post(
+            f"{self.base_url}/rest/v1/rpc/{fn}", json=_jsonable(params), headers=self._headers
         )
         self._check(res)
         return res.json()
