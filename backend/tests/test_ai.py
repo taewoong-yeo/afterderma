@@ -4,11 +4,12 @@ from datetime import timedelta
 
 import pytest
 
-from app.ai.claude_provider import ClaudeProvider, build_knowledge
+from app.ai.gemini_provider import GeminiProvider, build_knowledge
 from app.ai.guardrail import DISCLAIMER, sanitize_stream
 from app.ai.knowledge import DbKeywordSearch, LocalKeywordSearch, load_documents
 from app.ai.llm import ScriptedLlm, Usage, run_agent
 from app.ai.ontology import Ontology
+from app.ai.prompts import STATIC_SYSTEM
 from app.ai.provider import get_provider
 from app.ai.strategy import PRESETS, Strategy, prepare
 from app.catalog import Catalog
@@ -134,10 +135,12 @@ def test_prepare_contexts(store):
         "search_knowledge",
     }
     assert all(
-        t["strict"] and t["input_schema"]["additionalProperties"] is False for t in small.tools
+        t["input_schema"]["additionalProperties"] is False
+        and set(t["input_schema"]["required"]) == set(t["input_schema"]["properties"])
+        for t in small.tools
     )
     assert small.rag_hits and small.rag_hits[0].principle_code == "HIFU"
-    assert small.system[0]["cache_control"] == {"type": "ephemeral"}
+    assert small.system[0] == STATIC_SYSTEM, "고정 프롬프트가 맨 앞 (암시적 캐시)"
 
     tools_only = _prepare(store, "tools")
     assert "search_knowledge" not in {t["name"] for t in tools_only.tools}
@@ -191,15 +194,15 @@ def test_run_agent_loops_over_tools(store):
         ]
     )  # fmt: skip
     events = list(
-        run_agent(llm, model="claude-haiku-5-5", system=[], messages=[{"role": "user", "content": "q"}],
+        run_agent(llm, model="gemini-3.5-flash-lite", system=[], messages=[{"role": "user", "content": "q"}],
                   tools=[{"name": "normalize_procedure"}], executor=ex)
     )  # fmt: skip
     result = events[-1][1]
     assert result.rounds == 2 and result.usage == Usage(300, 30, 0, 0)
     assert result.text.endswith("HIFU 예요.") and result.ttft_ms is not None
     second = llm.requests[1]["messages"]
-    assert second[-1]["content"][0]["type"] == "tool_result"
-    assert '"principle_code": "HIFU"' in second[-1]["content"][0]["content"]
+    assert second[-2]["role"] == "model_turn" and second[-1]["role"] == "tool_results"
+    assert '"principle_code": "HIFU"' in second[-1]["results"][0]["output"]
 
 
 def test_sanitize_stream_catches_split_phrases():
@@ -208,22 +211,25 @@ def test_sanitize_stream_catches_split_phrases():
     assert "병원을 추천" not in out and "보장" not in out.replace("효과는 사람마다 달라요", "")
 
 
-# ------------------------------------------------------------------ 채팅 API (AI_PROVIDER=claude)
+# ------------------------------------------------------------------ 채팅 API (AI_PROVIDER=gemini)
 
 
 @pytest.fixture
-def claude(client):
-    """ClaudeProvider + 가짜 모델. 실제 키·네트워크 없이 SSE 전체 흐름을 시험한다."""
+def gemini(client):
+    """GeminiProvider + 가짜 모델. 실제 키·네트워크 없이 SSE 전체 흐름을 시험한다."""
     settings = Settings(
-        _env_file=None, ai_provider="claude", anthropic_api_key="test", ai_model="claude-haiku-5-5"
+        _env_file=None,
+        ai_provider="gemini",
+        gemini_api_key="test-key-0123456789abcdef",
+        ai_model="gemini-3.5-flash-lite",
     )
     llm = ScriptedLlm([])
-    app.dependency_overrides[get_provider] = lambda: ClaudeProvider(settings, llm=llm)
+    app.dependency_overrides[get_provider] = lambda: GeminiProvider(settings, llm=llm)
     return llm
 
 
-def test_claude_chat_streams_answer_with_disclaimer(client, store, claude):
-    claude.script = [
+def test_gemini_chat_streams_answer_with_disclaimer(client, store, gemini):
+    gemini.script = [
         {"text": "D+4 에는 붓기가 가라앉는 경우가 많아요. 걱정되면 병원에 문의하세요."}
     ]
     _seed_member(store)
@@ -233,35 +239,35 @@ def test_claude_chat_streams_answer_with_disclaimer(client, store, claude):
     assert names(events)[0] == "session_init" and names(events)[-1] == "done"
     text = "".join(d["text"] for e, d in events if e == "message_delta")
     assert text.startswith("D+4 에는") and text.endswith(DISCLAIMER)
-    system = claude.requests[0]["system"]
-    assert "(오늘 D+4)" in system[1]["text"] and "<knowledge>" in system[1]["text"]
+    system = gemini.requests[0]["system"]
+    assert "(오늘 D+4)" in system[1] and "<knowledge>" in system[1]
     saved = [m for m in store.rows("chat_messages") if m["role"] == "ASSISTANT"][-1]
     assert saved["content"] == text
-    assert saved["metadata"]["ai"]["model"] == "claude-haiku-5-5"
+    assert saved["metadata"]["ai"]["model"] == "gemini-3.5-flash-lite"
     assert saved["metadata"]["ai"]["strategy"] == "summary+tools+rag"
 
 
-def test_claude_forbidden_ask_skips_model(client, claude):
+def test_gemini_forbidden_ask_skips_model(client, gemini):
     events = parse_sse(
         client.post(STREAM, json={"message": "이거 염증인가요?"}, headers=MEMBER).text
     )
     text = "".join(d["text"] for e, d in events if e == "message_delta")
-    assert "진단이나 처방" in text and claude.requests == []
+    assert "진단이나 처방" in text and gemini.requests == []
 
 
-def test_claude_second_turn_sends_history(client, claude):
-    claude.script = [{"text": "첫 답이에요."}]
+def test_gemini_second_turn_sends_history(client, gemini):
+    gemini.script = [{"text": "첫 답이에요."}]
     first = parse_sse(client.post(STREAM, json={"message": "리쥬란 간격은?"}, headers=MEMBER).text)
     sid = data(first, "session_init")["session_id"]
     client.post(STREAM, json={"message": "그럼 쥬베룩은?", "session_id": sid}, headers=MEMBER)
-    msgs = claude.requests[-1]["messages"]
+    msgs = gemini.requests[-1]["messages"]
     assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
     assert msgs[0]["content"] == "리쥬란 간격은?" and msgs[-1]["content"] == "그럼 쥬베룩은?"
 
 
-def test_pending_action_confirm_creates_diary(client, store, claude):
+def test_pending_action_confirm_creates_diary(client, store, gemini):
     today = str(today_kst())
-    claude.script = [
+    gemini.script = [
         {"tool_uses": [{"name": "create_diary_draft", "input": {
             "procedure_names": ["리쥬란 2cc"], "clinic_name": "강남 B의원",
             "performed_at": today, "total_paid_cost": None}}]},
@@ -287,8 +293,8 @@ def test_pending_action_confirm_creates_diary(client, store, claude):
     assert client.post(url, json={"decision": "CONFIRM"}, headers=MEMBER).status_code == 409
 
 
-def test_pending_action_decline_and_history_note(client, store, claude):
-    claude.script = [
+def test_pending_action_decline_and_history_note(client, store, gemini):
+    gemini.script = [
         {"tool_uses": [{"name": "add_history_note", "input": {
             "procedure_name": "써마지", "performed_at": "2026-06-15", "memo": "이틀 붉음",
             "actual_downtime_days": 2}}]},
@@ -305,7 +311,7 @@ def test_pending_action_decline_and_history_note(client, store, claude):
     )
     assert store.rows("memory_histories") == []
 
-    claude.requests.clear()
+    gemini.requests.clear()
     events = parse_sse(
         client.post(STREAM, json={"message": "써마지 이력 추가해 줘"}, headers=MEMBER).text
     )
@@ -320,20 +326,23 @@ def test_pending_action_decline_and_history_note(client, store, claude):
     assert client.post(url, json={"decision": "CONFIRM"}, headers=OTHER).status_code == 404
 
 
-def test_guest_has_no_personal_tools(client, claude):
-    claude.script = [{"text": "로그인하면 기록할 수 있어요."}]
+def test_guest_has_no_personal_tools(client, gemini):
+    gemini.script = [{"text": "로그인하면 기록할 수 있어요."}]
     parse_sse(client.post(STREAM, json={"message": "오늘 보톡스 맞았어요"}, headers=GUEST).text)
-    assert [t["name"] for t in claude.requests[0]["tools"]] == ["search_knowledge"]
+    assert [t["name"] for t in gemini.requests[0]["tools"]] == ["search_knowledge"]
 
 
-def test_claude_provider_requires_key(client):
+def test_gemini_provider_requires_key(client):
     app.dependency_overrides[get_settings] = lambda: Settings(
-        _env_file=None, supabase_url="https://example.supabase.co", ai_provider="claude"
+        _env_file=None,
+        supabase_url="https://example.supabase.co",
+        ai_provider="gemini",
+        gemini_api_key="여기에_키_붙여넣기",
     )
     res = client.post(STREAM, json={"message": "안녕"}, headers=MEMBER)
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "AI_UNAVAILABLE"
-    assert "ANTHROPIC_API_KEY" in res.json()["error"]["message"]
+    assert "GEMINI_API_KEY" in res.json()["error"]["message"]
 
 
 def test_default_provider_is_mock():
@@ -349,7 +358,7 @@ def test_eval_offline_and_scripted_runs(tmp_path):
 
     args = [
         "--models",
-        "claude-haiku-5-5",
+        "gemini-3.5-flash-lite",
         "--configs",
         "summary+tools+rag,full",
         "--out-dir",
@@ -397,7 +406,7 @@ def test_ingest_upserts_chunks_and_skips_unchanged(store):
     assert stats["documents"] == len(docs) and stats["chunks"] == len(
         store.rows("knowledge_chunks")
     )
-    assert all(len(c["embedding"]) == 1024 for c in store.rows("knowledge_chunks"))
+    assert all(len(c["embedding"]) == 1536 for c in store.rows("knowledge_chunks"))
     assert upsert(admin, docs, HashEmbedder())["skipped"] == len(docs), "안 바뀐 문서는 건너뛴다"
     assert is_local("http://127.0.0.1:54321") and not is_local("https://abc.supabase.co")
 
@@ -408,3 +417,43 @@ def test_search_memory_uses_ontology_across_names(store):
     out, err = ex.run("search_memory", {"query": "울쎄라"})
     assert not err and "슈링크 유니버스 300샷" in out and "DIARY_IN_RECOVERY" in out
     assert "필러" not in out, "다른 원리는 빠진다"
+
+
+def test_placeholder_gemini_key_means_no_key():
+    assert Settings(_env_file=None, gemini_api_key="여기에_키_붙여넣기").gemini_api_key == ""
+    assert Settings(_env_file=None, gemini_api_key="AIza" + "x" * 35).gemini_api_key
+
+
+def test_gemini_message_conversion_keeps_model_turn_raw():
+    """도구를 부른 모델 응답(생각 서명 포함)은 원본 그대로, 도구 결과는 function_response 로 바뀐다."""
+    from google.genai import types
+
+    from app.ai.llm import _gemini_contents, gemini_tools
+    from app.ai.tools import tool_definitions
+
+    raw = types.Content(role="model", parts=[types.Part(text="확인할게요")])
+    contents = _gemini_contents(
+        [
+            {"role": "user", "content": "q"},
+            {"role": "model_turn", "raw": raw, "tool_uses": []},
+            {"role": "tool_results",
+             "results": [{"id": "c1", "name": "get_profile", "output": '{"a": 1}', "is_error": False}]},
+        ]
+    )  # fmt: skip
+    assert contents[1] is raw
+    fr = contents[2].parts[0].function_response
+    assert (
+        contents[2].role == "user"
+        and fr.name == "get_profile"
+        and fr.response == {"result": {"a": 1}}
+    )
+    decls = gemini_tools(tool_definitions(with_knowledge=True))[0].function_declarations
+    assert {d.name for d in decls} >= {"check_cooltime", "search_knowledge"}
+    assert decls[0].parameters_json_schema["additionalProperties"] is False
+
+
+def test_gemini_embedding_input_format():
+    from app.ai.embeddings import format_input
+
+    assert format_input("붓기", "query") == "task: search result | query: 붓기"
+    assert format_input("본문", "document", "HIFU - 원리") == "title: HIFU - 원리 | text: 본문"

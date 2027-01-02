@@ -277,8 +277,11 @@ class LocalSemanticSearch:
 
     def _index(self) -> list[list[float]]:
         if self._vecs is None:
-            texts = [f"{c.title} - {c.section}\n{c.content}" for c in self.chunks]
-            self._vecs = self.embedder.embed(texts, input_type="document")
+            self._vecs = self.embedder.embed(
+                [c.content for c in self.chunks],
+                input_type="document",
+                titles=[f"{c.title} - {c.section}" for c in self.chunks],
+            )
         return self._vecs
 
     def search(self, query, principles=None, limit=5):

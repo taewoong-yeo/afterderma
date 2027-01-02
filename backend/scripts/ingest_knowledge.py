@@ -8,7 +8,7 @@
 순서가 중요한 이유
 - 서버 비밀 키(service_role)로만 쓸 수 있다 (마이그레이션이 사용자 쓰기 권한을 막아 둠).
 - 호스팅(운영) 프로젝트 주소면 --yes 없이는 멈춘다. 운영 적재는 마이그레이션 적용·검토가 끝난 뒤 사람이 한다.
-- VOYAGE_API_KEY 가 없으면 embedding 을 비워 두고 키워드 검색만 가능한 상태로 넣는다.
+- GEMINI_API_KEY 가 없으면 embedding 을 비워 두고 키워드 검색만 가능한 상태로 넣는다.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 
-from app.ai.embeddings import DEFAULT_MODEL, VoyageEmbedder
+from app.ai.embeddings import DEFAULT_MODEL, GeminiEmbedder
 from app.ai.knowledge import Document, load_documents
 from app.config import Settings
 from app.supa import PostgrestDb
@@ -52,8 +52,9 @@ def upsert(db: PostgrestDb, docs: list[Document], embedder: Any | None) -> dict[
         )[0]
         vectors: list[list[float] | None] = [None] * len(d.chunks)
         if embedder is not None:
-            texts = [f"{c.title} - {c.section}\n{c.content}" for c in d.chunks]
-            vectors = embedder.embed(texts, input_type="document")
+            texts = [c.content for c in d.chunks]
+            titles = [f"{c.title} - {c.section}" for c in d.chunks]
+            vectors = embedder.embed(texts, input_type="document", titles=titles)
             stats["embedded"] += len(texts)
         # 조각 수가 줄었을 수 있으므로 지우고 다시 넣는다 (문서 단위라 작다)
         db.delete("knowledge_chunks", [("document_id", "eq", row["id"])])
@@ -96,12 +97,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     embedder = None
     if not args.no_embed:
-        if settings.voyage_api_key:
-            embedder = VoyageEmbedder(
-                settings.voyage_api_key, settings.ai_embedding_model or DEFAULT_MODEL
+        if settings.gemini_api_key:
+            embedder = GeminiEmbedder(
+                settings.gemini_api_key, settings.ai_embedding_model or DEFAULT_MODEL
             )
         else:
-            print("VOYAGE_API_KEY 가 없어 임베딩 없이 넣습니다 (키워드 검색만 가능).")
+            print("GEMINI_API_KEY 가 없어 임베딩 없이 넣습니다 (키워드 검색만 가능).")
     db = PostgrestDb(
         httpx.Client(timeout=30), args.url.rstrip("/"), key, key, "SUPABASE_SECRET_KEY"
     )

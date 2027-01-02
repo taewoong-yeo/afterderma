@@ -493,7 +493,7 @@ paths:
       tags: [Chat]
       operationId: decideChatAction
       x-status: proposed
-      summary: AI 기록 초안(확인 카드) 저장 또는 거절 (AI_PROVIDER=claude 전용)
+      summary: AI 기록 초안(확인 카드) 저장 또는 거절 (AI_PROVIDER=gemini 전용)
       description: |
         `ui_pending_action` 이벤트로 받은 초안을 사용자가 확인한다. `CONFIRM` 이면 **사용자 토큰**으로 저장한다
         (RLS 적용). 한 번 처리한 초안은 다시 처리할 수 없다(409). 게스트는 저장할 수 없다(403).
@@ -1589,7 +1589,7 @@ components:
                   type: string
                   enum: [READING_ATTACHMENT, MAPPING_PROCEDURES, CRAWLING_CLINIC_ENV,
                          CHECKING_MEMORY, CHECKING_SCHEDULE, WRITING_REPORT, THINKING]
-                  description: "`THINKING` = LLM 공급자(AI_PROVIDER=claude)가 견적 외 질문에 답을 준비하는 중"
+                  description: "`THINKING` = LLM 공급자(AI_PROVIDER=gemini)가 견적 외 질문에 답을 준비하는 중"
                 display_text: { type: string, example: "강남 A의원 운영 환경 키워드 및 시술 계보 대조 중..." }
         - type: object
           required: [event, data]

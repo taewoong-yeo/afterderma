@@ -53,7 +53,7 @@ class Strategy:
 
 @dataclass
 class PreparedTurn:
-    system: list[dict[str, Any]]
+    system: list[str]
     tools: list[dict[str, Any]]
     executor: ToolExecutor
     rag_hits: list[Hit] = field(default_factory=list)
@@ -73,10 +73,8 @@ def prepare(
     knowledge: KnowledgeSearch | None,
     extra_context: str | None = None,
 ) -> PreparedTurn:
-    # 고정 프롬프트에 캐시를 건다. 렌더 순서가 tools → system → messages 라서 도구 목록까지 함께 캐시된다.
-    system: list[dict[str, Any]] = [
-        {"type": "text", "text": STATIC_SYSTEM, "cache_control": {"type": "ephemeral"}}
-    ]
+    # 바뀌지 않는 고정 프롬프트를 맨 앞에 둔다. 앞부분이 같아야 암시적 캐시가 걸린다.
+    system: list[str] = [STATIC_SYSTEM]
     dynamic: list[str] = []
 
     member = db is not None and not is_guest
@@ -111,7 +109,7 @@ def prepare(
     if extra_context:
         dynamic.append(extra_context)
 
-    system.append({"type": "text", "text": "\n\n".join(dynamic)})
+    system.append("\n\n".join(dynamic))
     executor = ToolExecutor(
         db=db,
         user_id=user_id,

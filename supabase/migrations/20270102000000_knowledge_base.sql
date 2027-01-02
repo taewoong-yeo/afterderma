@@ -12,7 +12,7 @@
 --   4. 검색은 두 가지를 모두 준비한다.
 --      - 키워드: tsvector('simple') + pg_trgm. 한국어 형태소 사전이 기본 Postgres 에 없어서
 --        'simple'(공백 단위) 로 자르고, 조사가 붙은 말("붓기가")은 글자 3개 묶음(trigram) 유사도로 보완한다.
---      - 의미: pgvector 의 vector(1024) + 코사인 거리. 임베딩은 Voyage AI voyage-4 (1024차원).
+--      - 의미: pgvector 의 vector(1536) + 코사인 거리. 임베딩은 Gemini gemini-embedding-2 (1536차원. HNSW 인덱스가 2,000차원까지라 기본 3072 대신 1536).
 -- =============================================================================
 
 create extension if not exists vector with schema extensions;
@@ -49,7 +49,7 @@ create table public.knowledge_chunks (
   tsv             tsvector generated always as
                     (to_tsvector('simple'::regconfig, section || ' ' || content)) stored,
   -- 의미 검색용 임베딩 (적재 스크립트가 채운다. 키가 없으면 null 로 두고 키워드 검색만 쓴다)
-  embedding       extensions.vector(1024),
+  embedding       extensions.vector(1536),
   embedding_model text,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
@@ -136,7 +136,7 @@ $$;
 
 -- 의미 검색: 질문 임베딩과 조각 임베딩의 코사인 유사도(1 - 코사인 거리) 순.
 create or replace function public.match_knowledge_chunks(
-  p_embedding extensions.vector(1024),
+  p_embedding extensions.vector(1536),
   p_principles text[] default null,
   p_limit integer default 5
 )

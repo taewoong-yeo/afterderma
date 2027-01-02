@@ -30,7 +30,7 @@
 | 기억 | `schedules` | 🔸 읽기만 함 (쓰는 API 가 없어 항상 비어 있음) |
 | 알림·AICC | `notifications` | 🔸 개수 세기만 함 (쓰는 곳이 없어 항상 0) |
 | 알림·AICC | `aicc_logs`, `escalation_tickets` | ⚠️ 안 씀 |
-| AI 지식 (검토 중 마이그레이션) | `knowledge_documents`, `knowledge_chunks` | ✅ `AI_PROVIDER=claude` 일 때 검색 RPC 로 읽기 |
+| AI 지식 (검토 중 마이그레이션) | `knowledge_documents`, `knowledge_chunks` | ✅ `AI_PROVIDER=gemini` 일 때 검색 RPC 로 읽기 |
 
 ---
 
@@ -110,7 +110,7 @@
 | 테이블 | 한 줄 목적 | 주요 컬럼 | 관계 | 쓰는 주체 | API |
 | --- | --- | --- | --- | --- | --- |
 | `knowledge_documents` | 지식 문서 1개 (`docs/ai/knowledge/*.md` 파일 1개) | `slug`(unique), `principle_code`, `source_urls[]`, `content_hash` | → principles | 서버(`scripts/ingest_knowledge.py`) | 없음 (검색 함수가 조인) |
-| `knowledge_chunks` | 문서의 소제목 1개 = 검색·인용 단위 | `section`, `content`, `source_url`(필수), `principle_code`, `tsv`(자동), `embedding vector(1024)` | → documents, → principles | 서버 | RPC `search_knowledge_keyword`, `match_knowledge_chunks` (채팅 턴, claude 공급자) |
+| `knowledge_chunks` | 문서의 소제목 1개 = 검색·인용 단위 | `section`, `content`, `source_url`(필수), `principle_code`, `tsv`(자동), `embedding vector(1536)` | → documents, → principles | 서버 | RPC `search_knowledge_keyword`, `match_knowledge_chunks` (채팅 턴, gemini 공급자) |
 
 ---
 

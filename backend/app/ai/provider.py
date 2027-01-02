@@ -119,14 +119,14 @@ def _care_text(inp: VisionInput) -> str | None:
 
 def get_provider(settings: Annotated[Settings, Depends(get_settings)]) -> AIProvider:
     """AI_PROVIDER 환경 변수로 고른다. 기본은 mock (운영 동작이 바뀌지 않게)."""
-    if settings.ai_provider == "claude":
-        if not settings.anthropic_api_key:
+    if settings.ai_provider == "gemini":
+        if not settings.gemini_api_key:
             raise ApiError(
                 503,
                 "AI_UNAVAILABLE",
-                "AI_PROVIDER=claude 인데 ANTHROPIC_API_KEY 가 설정되지 않았습니다.",
+                "AI_PROVIDER=gemini 인데 GEMINI_API_KEY 가 설정되지 않았습니다.",
             )
-        from app.ai.claude_provider import ClaudeProvider
+        from app.ai.gemini_provider import GeminiProvider
 
-        return ClaudeProvider(settings)
+        return GeminiProvider(settings)
     return MockProvider()

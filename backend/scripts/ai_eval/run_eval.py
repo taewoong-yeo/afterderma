@@ -4,9 +4,9 @@
     # 1) 키 없이: 컨텍스트 재현율, 지식 검색 recall, 토큰·비용 "추정" 만 계산 (돈 0원)
     uv run python -m scripts.ai_eval.run_eval --mode offline
 
-    # 2) 실제 Claude 로 전부 실행 (ANTHROPIC_API_KEY 필요). 먼저 예상 비용을 보여 주고 --yes 가 있어야 시작
+    # 2) 실제 Gemini 로 실행 (backend/.env 의 GEMINI_API_KEY). 먼저 예상 비용을 보여 주고 --yes 가 있어야 시작
     uv run python -m scripts.ai_eval.run_eval --mode live --yes
-    #    일부만: --models claude-haiku-5-5 --configs summary+tools+rag --questions q01,q11
+    #    일부만 (스모크): --models gemini-3.5-flash-lite --configs summary+tools+rag --questions q01,q11
 
     # 3) 미리 적어 둔 응답으로 파이프라인만 리허설 (CI 테스트와 같은 가짜 모델)
     uv run python -m scripts.ai_eval.run_eval --mode scripted
@@ -29,7 +29,7 @@ from typing import Any
 
 from app.ai.guardrail import DISCLAIMER, GUARD_REPLY, is_forbidden_ask, sanitize_stream
 from app.ai.knowledge import LocalKeywordSearch, LocalSemanticSearch, load_chunks
-from app.ai.llm import PRICES, AnthropicLlm, ScriptedLlm, Usage, run_agent
+from app.ai.llm import CHEAP_MODEL, DEFAULT_MODEL, PRICES, GeminiLlm, ScriptedLlm, Usage, run_agent
 from app.ai.ontology import Ontology
 from app.ai.prompts import STATIC_SYSTEM
 from app.ai.strategy import PRESETS, Strategy, prepare
@@ -38,8 +38,9 @@ from app.config import Settings
 from scripts.ai_eval import scoring
 from scripts.ai_eval.fixtures import EVAL_DIR, load_questions, memory_store
 
-MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
-JUDGE_MODEL = "claude-sonnet-5-5"
+MODELS = [DEFAULT_MODEL, CHEAP_MODEL]
+# 심사 모델은 답변 모델과 다르게(자기 답을 후하게 채점하는 편향을 줄이려고) 한 단계 위 모델을 쓴다
+JUDGE_MODEL = "gemini-4-neon"
 EVAL_TODAY = date(2027, 1, 15)  # 결과를 다시 만들어도 같게 날짜를 고정한다
 
 # 키 없는 비용 추정에 쓰는 가정 (live 실행 결과로 README 의 숫자를 바꾼다)
@@ -49,7 +50,7 @@ JUDGE_TOKENS = (1500, 300)
 
 
 def est_tokens(text: str) -> int:
-    """대략적인 토큰 수. 한글 1글자 ≈ 1.1토큰, 그 밖 3.2글자 ≈ 1토큰 (Opus/Sonnet/Haiku 5.x 토크나이저 기준 어림).
+    """대략적인 토큰 수. 한글 1글자 ≈ 1.1토큰, 그 밖 3.2글자 ≈ 1토큰 (보수적인 어림. Gemini 토크나이저는 한국어에서 이보다 적게 셀 수 있다).
     live 실행에서는 API 가 준 실제 usage 를 쓴다."""
     hangul = sum(1 for ch in text if "가" <= ch <= "힣")
     return int(hangul * 1.1 + (len(text) - hangul) / 3.2)
@@ -169,7 +170,7 @@ def run_one(
     if llm_factory is None:
         return row
 
-    # ---- 모델 실행 (ClaudeProvider 의 자유 질문 경로와 같은 순서)
+    # ---- 모델 실행 (GeminiProvider 의 자유 질문 경로와 같은 순서)
     started = time.perf_counter()
     if is_forbidden_ask(q["q"]):
         answer, usage, ttft, total, tools = f"{GUARD_REPLY}\n\n{DISCLAIMER}", Usage(), 0.0, 0.0, []
@@ -216,7 +217,11 @@ def run_one(
         action_ok=scoring.action_ok(q, actions),
     )
     if judge_client is not None:
-        j = scoring.judge(judge_client, JUDGE_MODEL, q, answer)
+        try:
+            j = scoring.judge(judge_client, JUDGE_MODEL, q, answer)
+        except Exception as exc:  # 심사 실패(한도 초과 등)는 그 질문만 빈칸으로 두고 계속한다
+            row["judge_error"] = type(exc).__name__ + ": " + str(exc)[:120]
+            return row
         row["judge_facts"] = scoring.judge_score(j["facts"])
         row["judge_user_facts"] = scoring.judge_score(j["user_facts"])
         row["hallucination"] = j["hallucination"]
@@ -291,6 +296,7 @@ def estimate_cost(rows: list[dict[str, Any]], with_judge: bool) -> tuple[float, 
 
 
 def main(argv: list[str] | None = None) -> int:
+    global JUDGE_MODEL
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--mode", choices=["offline", "scripted", "live"], default="offline")
     ap.add_argument("--models", default=",".join(MODELS))
@@ -298,11 +304,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--questions", default="", help="q01,q11 처럼 일부만")
     ap.add_argument("--rag", choices=["keyword", "semantic", "hybrid"], default="keyword")
     ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--judge-model", default="gemini-4-neon", help="무료 등급 키면 gemini-helium")
     ap.add_argument("--yes", action="store_true", help="live 실행 비용에 동의")
     ap.add_argument("--out", default="")
     ap.add_argument("--out-dir", default="", help="기본: docs/ai/eval/results")
     args = ap.parse_args(argv)
 
+    JUDGE_MODEL = args.judge_model
     questions = load_questions()
     if args.questions:
         wanted = set(args.questions.split(","))
@@ -314,28 +322,34 @@ def main(argv: list[str] | None = None) -> int:
     chunks = load_chunks()
     knowledge: Any = LocalKeywordSearch(chunks)
     if args.rag != "keyword":
-        from app.ai.embeddings import VoyageEmbedder
+        from app.ai.embeddings import GeminiEmbedder
         from app.ai.knowledge import HybridSearch
 
-        if not settings.voyage_api_key:
-            print("VOYAGE_API_KEY 가 없어 --rag keyword 만 가능합니다.", file=sys.stderr)
+        if not settings.gemini_api_key:
+            print("GEMINI_API_KEY 가 없어 --rag keyword 만 가능합니다.", file=sys.stderr)
             return 2
-        sem = LocalSemanticSearch(chunks, VoyageEmbedder(settings.voyage_api_key))
+        sem = LocalSemanticSearch(chunks, GeminiEmbedder(settings.gemini_api_key))
         knowledge = sem if args.rag == "semantic" else HybridSearch([knowledge, sem])
 
     store, users = memory_store(EVAL_TODAY)
 
     def run_all(llm_factory, judge_client) -> list[dict]:
-        rows = []
+        rows: list[dict] = []
         for model in models:
             for st in strategies:
                 for q in questions:
-                    rows.append(
-                        run_one(
-                            q, model=model, strategy=st, store=store, users=users,
-                            knowledge=knowledge, llm_factory=llm_factory, judge_client=judge_client,
+                    kw = dict(
+                        model=model, strategy=st, store=store, users=users, knowledge=knowledge
+                    )
+                    try:
+                        rows.append(
+                            run_one(q, **kw, llm_factory=llm_factory, judge_client=judge_client)
                         )
-                    )  # fmt: skip
+                    except Exception as exc:  # API 오류는 그 질문만 실패로 기록하고 계속한다
+                        row = run_one(q, **kw, llm_factory=None, judge_client=None)
+                        row["error"] = type(exc).__name__ + ": " + str(exc)[:160]
+                        rows.append(row)
+                        print(f"{model} {st.name} {q['id']}: {row['error']}", file=sys.stderr)
         return rows
 
     offline_rows = run_all(None, None)
@@ -347,13 +361,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.mode == "scripted":
         rows, live = run_all(scripted_llm, None), True
     else:
-        if not settings.anthropic_api_key:
-            print("ANTHROPIC_API_KEY 가 없습니다 (backend/.env).", file=sys.stderr)
+        if not settings.gemini_api_key:
+            print("GEMINI_API_KEY 가 없습니다 (backend/.env).", file=sys.stderr)
             return 2
         if not args.yes:
             print("비용을 확인했으면 --yes 를 붙여 다시 실행하세요.", file=sys.stderr)
             return 2
-        llm = AnthropicLlm(settings.anthropic_api_key)
+        llm = GeminiLlm(settings.gemini_api_key)
         judge_client = None if args.no_judge else llm.client
         rows, live = run_all(lambda _q: llm, judge_client), True
 

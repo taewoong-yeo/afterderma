@@ -1,12 +1,16 @@
-"""임베딩(문장 → 숫자 벡터) 공급자.
+"""임베딩(문장 → 숫자 벡터) 공급자: Gemini gemini-embedding-2.
 
-Claude(Anthropic API)에는 임베딩 API 가 없다. 그래서 Anthropic 문서가 권하는 Voyage AI 를 쓴다.
-- 모델: voyage-4 (2027-01 기준 범용 최신. 다국어 검색 지원, 기본 1024차원, 입력 32K 토큰)
-- 가격: 100만 토큰당 $0.06, 계정마다 처음 2억 토큰 무료 (docs.voyageai.com/pricing)
-- 한국어: 공식 문서가 "다국어" 라고만 하고 한국어 성능 수치는 따로 없다 → docs/ai/eval 의 검색 평가로 직접 확인한다.
-- input_type: 문서를 넣을 때는 "document", 질문은 "query" 로 보내야 검색 정확도가 좋아진다.
-
-SDK(voyageai 패키지) 대신 REST 를 httpx 로 직접 부른다: 의존성을 늘리지 않고, 테스트에서 가짜로 바꾸기 쉽다.
+채팅 모델과 같은 GEMINI_API_KEY 하나로 쓴다 (2027-01-02 ai.google.dev 확인).
+- gemini-embedding-2: 안정판, 텍스트·이미지·영상·음성·PDF 를 한 공간에 넣는 최신 모델. 입력 최대 8,192 토큰.
+  텍스트 100만 토큰당 $0.20 (무료 등급 있음). gemini-embedding-001 은 텍스트 전용 예전 모델($0.15).
+- 차원: 기본 3072, 128~3072 중 고를 수 있고 권장값은 768 / 1536 / 3072 (MRL 학습이라 앞부분만 잘라 써도 됨).
+  **1536 을 쓴다**: pgvector 의 HNSW 인덱스는 vector 타입이 2,000 차원까지만 된다 → 3072 는 인덱스를 못 건다.
+  gemini-embedding-2 는 잘라 낸 차원도 자동으로 정규화해 준다 (001 은 직접 정규화해야 함).
+- task_type 을 지원하지 않는다. 대신 글 앞에 작업 설명을 붙인다:
+    질문   → "task: search result | query: {질문}"
+    문서   → "title: {제목} | text: {본문}"
+- 여러 글을 contents 에 그냥 나열하면 **하나로 합친** 임베딩이 나온다. 글마다 types.Content 로 감싸야
+  글마다 하나씩 나온다.
 """
 
 from __future__ import annotations
@@ -14,13 +18,11 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
-import httpx
-
-VOYAGE_URL = "https://api.voyageai.com/v1/embeddings"
-DEFAULT_MODEL = "voyage-4"
-DIMENSIONS = 1024  # 마이그레이션의 vector(1024) 와 같아야 한다
+DEFAULT_MODEL = "gemini-embedding-2"
+DIMENSIONS = 1536  # 마이그레이션의 vector(1536) 와 같아야 한다
+BATCH = 50
 
 
 class Embedder(Protocol):
@@ -29,29 +31,47 @@ class Embedder(Protocol):
     def embed(self, texts: list[str], input_type: str) -> list[list[float]]: ...
 
 
+def format_input(text: str, input_type: str, title: str | None = None) -> str:
+    if input_type == "query":
+        return f"task: search result | query: {text}"
+    return f"title: {title or 'none'} | text: {text}"
+
+
 @dataclass
-class VoyageEmbedder:
+class GeminiEmbedder:
     api_key: str
     model: str = DEFAULT_MODEL
-    timeout: float = 20.0
+    _client: Any = None
 
-    def embed(self, texts, input_type):
+    @property
+    def client(self):
+        if self._client is None:
+            from google import genai
+
+            self._client = genai.Client(api_key=self.api_key)
+        return self._client
+
+    def embed(self, texts, input_type, titles: list[str] | None = None):
+        from google.genai import types
+
         if not self.api_key:
-            raise RuntimeError("VOYAGE_API_KEY 가 설정되지 않았습니다.")
-        res = httpx.post(
-            VOYAGE_URL,
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            json={
-                "input": texts,
-                "model": self.model,
-                "input_type": input_type,
-                "output_dimension": DIMENSIONS,
-            },
-            timeout=self.timeout,
-        )
-        res.raise_for_status()
-        data = sorted(res.json()["data"], key=lambda d: d["index"])
-        return [d["embedding"] for d in data]
+            raise RuntimeError("GEMINI_API_KEY 가 설정되지 않았습니다.")
+        out: list[list[float]] = []
+        for start in range(0, len(texts), BATCH):
+            batch = texts[start : start + BATCH]
+            names = (titles or [None] * len(texts))[start : start + BATCH]
+            res = self.client.models.embed_content(
+                model=self.model,
+                contents=[
+                    types.Content(parts=[types.Part(text=format_input(t, input_type, n))])
+                    for t, n in zip(batch, names, strict=True)
+                ],
+                config=types.EmbedContentConfig(output_dimensionality=DIMENSIONS),
+            )
+            out += [list(e.values) for e in res.embeddings]
+        if len(out) != len(texts):
+            raise RuntimeError(f"임베딩 개수가 다릅니다: {len(out)} != {len(texts)}")
+        return out
 
 
 @dataclass
@@ -61,7 +81,7 @@ class HashEmbedder:
 
     model: str = "hash-test"
 
-    def embed(self, texts, input_type):
+    def embed(self, texts, input_type, titles=None):
         out = []
         for t in texts:
             v = [0.0] * DIMENSIONS

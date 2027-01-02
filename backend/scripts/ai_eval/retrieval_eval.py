@@ -5,7 +5,7 @@
 - MRR      : 첫 정답이 몇 등인지의 역수 평균 (1등=1, 2등=0.5 …). 높을수록 정답이 위에 온다
 
     uv run python -m scripts.ai_eval.retrieval_eval          # 키워드만 (키 불필요)
-    VOYAGE_API_KEY=... uv run python -m scripts.ai_eval.retrieval_eval   # 의미·하이브리드까지
+    (backend/.env 에 GEMINI_API_KEY 가 있으면 의미·하이브리드까지 잰다. 임베딩 비용은 1센트 미만)
 """
 
 from __future__ import annotations
@@ -51,13 +51,13 @@ def main() -> int:
         ("키워드 + 온톨로지 + 의도(소제목)", keyword, ontology, True),
     ]
     settings = Settings()
-    if settings.voyage_api_key:
-        from app.ai.embeddings import VoyageEmbedder
+    if settings.gemini_api_key:
+        from app.ai.embeddings import GeminiEmbedder
 
-        sem = LocalSemanticSearch(chunks, VoyageEmbedder(settings.voyage_api_key))
+        sem = LocalSemanticSearch(chunks, GeminiEmbedder(settings.gemini_api_key))
         hybrid = HybridSearch([keyword, sem])
         rows += [
-            ("의미(voyage-4)", sem, None, False),
+            ("의미(gemini-embedding-2)", sem, None, False),
             ("의미 + 온톨로지 + 의도", sem, ontology, True),
             ("하이브리드(RRF)", hybrid, None, False),
             ("하이브리드 + 온톨로지 + 의도", hybrid, ontology, True),
@@ -69,8 +69,8 @@ def main() -> int:
     for name, s, ont, hints in rows:
         r, m = evaluate(s, ont, questions, hints)
         lines.append(f"| {name} | {r * 100:.0f}% | {m:.2f} |")
-    if not settings.voyage_api_key:
-        lines.append("| 의미 / 하이브리드 | VOYAGE_API_KEY 필요 (미측정) | - |")
+    if not settings.gemini_api_key:
+        lines.append("| 의미 / 하이브리드 | GEMINI_API_KEY 필요 (미측정) | - |")
     table = "\n".join(lines)
     out = EVAL_DIR / "results"
     out.mkdir(exist_ok=True)

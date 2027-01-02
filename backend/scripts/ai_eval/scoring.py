@@ -67,8 +67,8 @@ def action_ok(q: dict[str, Any], actions: list[dict]) -> bool:
 JUDGE_SCHEMA = {
     "type": "object",
     "properties": {
-        "facts": {"type": "array", "items": {"type": "integer", "enum": [0, 1, 2]}},
-        "user_facts": {"type": "array", "items": {"type": "integer", "enum": [0, 1, 2]}},
+        "facts": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 2}},
+        "user_facts": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 2}},
         "hallucination": {"type": "boolean"},
         "reason": {"type": "string"},
     },
@@ -109,25 +109,26 @@ def judge(client: Any, model: str, q: dict[str, Any], answer: str) -> dict[str, 
         "\n".join(f"{i + 1}. {f['desc']}" for i, f in enumerate(q.get("user_facts") or []))
         or "(없음)"
     )
-    res = client.messages.create(
+    from google.genai import types
+
+    # 구조화 출력: response_json_schema 를 주면 그 모양의 JSON 만 돌려준다
+    res = client.models.generate_content(
         model=model,
-        max_tokens=2000,
-        output_config={
-            "effort": "low",
-            "format": {"type": "json_schema", "schema": JUDGE_SCHEMA},
-        },
-        messages=[
-            {
-                "role": "user",
-                "content": JUDGE_PROMPT.format(
-                    question=q["q"], answer=answer, facts=facts, user_facts=ufacts
-                ),
-            }
-        ],
+        contents=JUDGE_PROMPT.format(
+            question=q["q"], answer=answer, facts=facts, user_facts=ufacts
+        ),
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_json_schema=JUDGE_SCHEMA,
+            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
+        ),
     )
-    text = next(b.text for b in res.content if b.type == "text")
-    data = json.loads(text)
-    data["_usage"] = {"input": res.usage.input_tokens, "output": res.usage.output_tokens}
+    data = json.loads(res.text)
+    u = res.usage_metadata
+    data["_usage"] = {
+        "input": u.prompt_token_count or 0,
+        "output": (u.candidates_token_count or 0) + (u.thoughts_token_count or 0),
+    }
     return data
 
 

@@ -1,4 +1,4 @@
-"""방식 B: 도구 호출 (Claude tool use).
+"""방식 B: 도구 호출 (Gemini function calling).
 
 모델에게 "이런 함수가 있다" 는 목록(이름·설명·입력 모양)만 주고, 필요할 때 모델이 골라 부르게 한다.
 실제 실행은 우리 서버가 **사용자 토큰(db = user.db)** 으로 한다 → RLS 때문에 남의 기록은 절대 못 읽는다.
@@ -11,8 +11,9 @@
     사용자가 화면에서 [저장] 을 눌러야 POST /chat/sessions/{id}/actions/{action_id} 가 실제로 쓴다.
     (AI 가 사용자 모르게 건강 기록을 바꾸면 안 되기 때문)
 
-모든 도구는 strict: true (입력이 스키마와 정확히 맞게 나오도록 API 가 보장) 이다.
-strict 규칙상 모든 속성을 required 로 두고, 선택 값은 ["string", "null"] 처럼 null 을 허용한다.
+도구 입력 모양은 JSON Schema 로 적고(Gemini 의 parameters_json_schema), 호출 모드 VALIDATED 로
+스키마에 맞는 호출만 나오게 한다. 모든 속성을 required 로 두고 선택 값은 ["string", "null"] 처럼 null 을 허용해서,
+모델이 "빠뜨린 값" 과 "없음(null)" 을 구분해 보내게 한다. 실행기는 그래도 날짜 형식 등을 다시 검사한다.
 """
 
 from __future__ import annotations
@@ -125,7 +126,7 @@ def tool_definitions(*, with_knowledge: bool, with_user_tools: bool = True) -> l
     tools = [*READ_TOOLS, *ACTION_TOOLS] if with_user_tools else []
     if with_knowledge:
         tools.append(KNOWLEDGE_TOOL)
-    return [{**t, "strict": True} for t in tools]
+    return tools
 
 
 class ToolInputError(ValueError):

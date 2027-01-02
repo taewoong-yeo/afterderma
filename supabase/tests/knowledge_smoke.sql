@@ -20,10 +20,10 @@ insert into public.knowledge_chunks
 values
   ('dddddddd-0000-0000-0000-0000000000d1', 0, '회복 경과',
    'D+4: 대부분 붓기가 빠지고 뻐근함만 조금 남는다.', 'https://pubmed.ncbi.nlm.nih.gov/40184185/',
-   'HIFU', array_fill(0.1::float8, array[1024])::extensions.vector),
+   'HIFU', array_fill(0.1::float8, array[1536])::extensions.vector),
   ('dddddddd-0000-0000-0000-0000000000d1', 1, '원리',
    '초음파 에너지를 한 점에 모아 열 응고점을 만든다.', 'https://pubmed.ncbi.nlm.nih.gov/40184185/',
-   'HIFU', (array_fill(0.1::float8, array[1023]) || array[-5.0::float8])::extensions.vector);
+   'HIFU', (array_fill(0.1::float8, array[1535]) || array[-5.0::float8])::extensions.vector);
 
 set local role authenticated;
 select set_config('request.jwt.claims',
@@ -39,7 +39,7 @@ begin
   assert (select count(*) from public.search_knowledge_keyword('붓기', array['HA_FILLER'], 5)) = 0,
     '원리로 좁히면 다른 원리 조각은 빠진다';
   assert (select section from public.match_knowledge_chunks(
-            array_fill(0.1::float8, array[1024])::extensions.vector, null, 5) limit 1) = '회복 경과',
+            array_fill(0.1::float8, array[1536])::extensions.vector, null, 5) limit 1) = '회복 경과',
     '의미 검색: 가장 가까운 벡터가 1등';
 end;
 $$;

@@ -1,11 +1,11 @@
-"""ClaudeProvider: AIProvider 인터페이스를 Claude API 로 구현한다 (AI_PROVIDER=claude 일 때만).
+"""GeminiProvider: AIProvider 인터페이스를 Gemini API 로 구현한다 (AI_PROVIDER=gemini 일 때만).
 
 한 턴의 흐름
 1. 진단·처방·병원 추천 요청이면 코드 가드레일이 바로 안내 문구로 답한다 (LLM 을 부르지 않음).
 2. 견적 흐름(견적서 사진, 가격이 있는 문장, 역질문에 답하는 중)이면 기존 규칙 엔진(quote_mock)으로
    슬롯·리포트를 만든다. 숫자(층 분포, 쿨타임, 다운타임 충돌)는 결정적인 규칙이 계산하고,
-   Claude 는 그 결과를 사용자 기록·지식과 엮어 "설명 문장" 만 쓴다. 역질문 단계는 LLM 없이 끝낸다(비용 0).
-3. 그 밖의 질문(회복 경과, 쿨타임, 기록 남기기 …)은 Claude 가 컨텍스트 전략(AI_CONTEXT_STRATEGY)대로 답한다.
+   Gemini 는 그 결과를 사용자 기록·지식과 엮어 "설명 문장" 만 쓴다. 역질문 단계는 LLM 없이 끝낸다(비용 0).
+3. 그 밖의 질문(회복 경과, 쿨타임, 기록 남기기 …)은 Gemini 가 컨텍스트 전략(AI_CONTEXT_STRATEGY)대로 답한다.
 4. 답은 글자 조각으로 흘려보내되, 문장 단위로 가드레일(sanitize)을 거치고 끝에 고지 문구를 붙인다.
 
 견적서 OCR·경과 사진 판독(Vision)은 이번 범위가 아니라 mock 을 그대로 쓴다.
@@ -18,7 +18,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from app.ai.embeddings import VoyageEmbedder
+from app.ai.embeddings import GeminiEmbedder
 from app.ai.guardrail import DISCLAIMER, GUARD_REPLY, is_forbidden_ask, sanitize_stream
 from app.ai.knowledge import (
     KNOWLEDGE_DIR,
@@ -29,7 +29,7 @@ from app.ai.knowledge import (
     LocalKeywordSearch,
     load_chunks,
 )
-from app.ai.llm import AnthropicLlm, LlmClient, run_agent
+from app.ai.llm import GeminiLlm, LlmClient, run_agent
 from app.ai.ontology import Ontology
 from app.ai.quote_mock import ChatTurn, QuoteContext, mock_ocr, parse_price, plan_turn
 from app.ai.strategy import Strategy, prepare
@@ -70,10 +70,10 @@ def build_knowledge(settings: Settings, db: Any) -> KnowledgeSearch | None:
     if db is None or not hasattr(db, "rpc"):
         return local
     keyword = FallbackSearch(DbKeywordSearch(db), local)
-    if settings.ai_rag_mode == "keyword" or not settings.voyage_api_key:
+    if settings.ai_rag_mode == "keyword" or not settings.gemini_api_key:
         return keyword
     semantic = DbSemanticSearch(
-        db, VoyageEmbedder(settings.voyage_api_key, settings.ai_embedding_model)
+        db, GeminiEmbedder(settings.gemini_api_key, settings.ai_embedding_model)
     )
     if settings.ai_rag_mode == "semantic":
         return FallbackSearch(semantic, keyword)
@@ -108,13 +108,13 @@ def report_context(report: dict, draft_text: str) -> str:
     )
 
 
-class ClaudeProvider:
-    name = "claude"
+class GeminiProvider:
+    name = "gemini"
 
     def __init__(self, settings: Settings, llm: LlmClient | None = None):
         self.settings = settings
         self.strategy = Strategy.parse(settings.ai_context_strategy)
-        self.llm = llm or AnthropicLlm(settings.anthropic_api_key)
+        self.llm = llm or GeminiLlm(settings.gemini_api_key)
 
     # Vision 은 이번 범위 밖: mock 과 같게 둔다
     def read_attachment(self, attachment: dict[str, Any]) -> dict[str, Any]:

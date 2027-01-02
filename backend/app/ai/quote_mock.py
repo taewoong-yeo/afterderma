@@ -96,7 +96,7 @@ class QuoteContext:
     recent_diaries: list[dict] = field(default_factory=list)  # 회복 중 다이어리 + procedures
     schedules: list[dict] = field(default_factory=list)
     recovery_factor: float = 1.0
-    # LLM 공급자(ClaudeProvider)용: 사용자 토큰 DB(도구 실행, RLS 적용), 같은 세션의 지난 대화
+    # LLM 공급자(GeminiProvider)용: 사용자 토큰 DB(도구 실행, RLS 적용), 같은 세션의 지난 대화
     db: Any = None
     user_id: str | None = None
     history: list[dict] = field(
