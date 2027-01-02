@@ -14,8 +14,8 @@ LlmClient 를 인터페이스로 둔 이유: 테스트와 평가(키 없이)에�
     {"role": "tool_results", "results": [...]}           도구 실행 결과
 
 Gemini API 사용 메모 (2027-01-02 ai.google.dev 확인, 공식 SDK google-genai)
-- 모델: 기본 gemini-helium (안정판, Gemini 4 세대, $1.50/$7.50 per 1M, 새 프로젝트 권장 모델),
-  비교용 gemini-3.5-flash-lite (안정판, $0.30/$2.50). 출력 가격에는 생각(thinking) 토큰이 포함된다.
+- 모델: 기본 gemini-3.5-flash-lite (안정판, $0.30/$2.50 per 1M; 전체 평가에서 helium 과 품질이 같고 10배 싸고 빠름),
+  비교용 gemini-helium (안정판, Gemini 4 세대, $1.50/$7.50). 출력 가격에는 생각(thinking) 토큰이 포함된다.
 - 생각 깊이: Gemini 4 는 thinking_level 이 필수 (thinking_budget 은 폐기). 채팅은 짧은 답이 중요해서 "low".
 - 함수 호출 모드: VALIDATED — 모델이 도구를 부를지 말지 스스로 정하되(AUTO 처럼), 부를 때는 선언한 스키마에
   맞는 호출만 나오게 한다. ANY(강제)는 매 턴 도구를 부르게 해서 대화가 끝나지 않으므로 쓰지 않는다.
@@ -38,8 +38,8 @@ from typing import Any, Protocol
 
 from app.ai.tools import ToolExecutor
 
-DEFAULT_MODEL = "gemini-helium"
-CHEAP_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"  # 전체 평가 후 기본값 (docs/ai/README.md 3장)
+COMPARE_MODEL = "gemini-helium"  # 비교용 (더 비싸고 느림)
 
 # 100만 토큰당 달러, 유료(Standard) 등급 (ai.google.dev/gemini-api/docs/pricing, 2027-01-02 확인)
 # cache_read = 암시적 캐시 적중 가격. 2027-01-12 부터 Gemini 4 의 캐시 쓰기는 입력의 1.25배.

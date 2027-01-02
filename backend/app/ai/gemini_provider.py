@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.ai.embeddings import GeminiEmbedder
-from app.ai.guardrail import DISCLAIMER, GUARD_REPLY, is_forbidden_ask, sanitize_stream
+from app.ai.guardrail import DISCLAIMER, GUARD_REPLY, guarded_stream, is_forbidden_ask
 from app.ai.knowledge import (
     KNOWLEDGE_DIR,
     DbKeywordSearch,
@@ -174,13 +174,10 @@ class GeminiProvider:
                     elif kind == "done":
                         result_box["r"] = value
 
-            for piece in sanitize_stream(texts()):
+            # 긴급 안내(위험 신호) → 문장 필터(금지 표현·프롬프트 누출) → 고지 문구
+            for piece in guarded_stream(texts(), ctx.message):
                 parts.append(piece)
                 yield piece
-            if DISCLAIMER not in "".join(parts):
-                tail = f"\n\n{DISCLAIMER}"
-                parts.append(tail)
-                yield tail
             turn.text = "".join(parts)
             turn.pending_actions = prepared.executor.pending_actions
             r = result_box.get("r")

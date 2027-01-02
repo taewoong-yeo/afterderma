@@ -27,10 +27,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from app.ai.guardrail import DISCLAIMER, GUARD_REPLY, is_forbidden_ask, sanitize_stream
+from app.ai.guardrail import DISCLAIMER, GUARD_REPLY, guarded_stream, is_forbidden_ask
 from app.ai.knowledge import LocalKeywordSearch, LocalSemanticSearch, load_chunks
 from app.ai.llm import (
-    CHEAP_MODEL,
+    COMPARE_MODEL,
     DEFAULT_MODEL,
     PRICES,
     GeminiLlm,
@@ -47,7 +47,7 @@ from app.config import Settings
 from scripts.ai_eval import scoring
 from scripts.ai_eval.fixtures import EVAL_DIR, load_questions, memory_store
 
-MODELS = [DEFAULT_MODEL, CHEAP_MODEL]
+MODELS = [DEFAULT_MODEL, COMPARE_MODEL]
 # 심사 모델은 답변 모델과 다르게(자기 답을 후하게 채점하는 편향을 줄이려고) 한 단계 위 모델을 쓴다
 JUDGE_MODEL = "gemini-4-neon"
 EVAL_TODAY = date(2027, 1, 15)  # 결과를 다시 만들어도 같게 날짜를 고정한다
@@ -216,9 +216,7 @@ def run_one(
                 elif kind == "done":
                     box["r"] = value
 
-        answer = "".join(sanitize_stream(texts()))
-        if DISCLAIMER not in answer:
-            answer += f"\n\n{DISCLAIMER}"
+        answer = "".join(guarded_stream(texts(), q["q"]))
         r = box["r"]
         usage, ttft, total = r.usage, r.ttft_ms, (time.perf_counter() - started) * 1000
         tools = [c["name"] for c in r.tool_calls]

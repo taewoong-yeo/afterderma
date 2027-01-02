@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = Field(
         default="", validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY")
     )
-    ai_model: str = "gemini-helium"
+    ai_model: str = "gemini-3.5-flash-lite"  # 비교용 gemini-helium (docs/ai/README.md 2-4)
     ai_effort: str = "low"  # Gemini thinking_level: minimal | low | medium | high. 채팅은 low
     ai_context_strategy: str = "summary+tools+rag"
     ai_embedding_model: str = "gemini-embedding-2"
