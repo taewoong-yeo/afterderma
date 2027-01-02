@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 from app.ai.guardrail import DISCLAIMER
@@ -109,20 +110,36 @@ def judge(client: Any, model: str, q: dict[str, Any], answer: str) -> dict[str, 
         "\n".join(f"{i + 1}. {f['desc']}" for i, f in enumerate(q.get("user_facts") or []))
         or "(없음)"
     )
+    # 구조화 출력: response_json_schema 를 주면 그 모양의 JSON 만 돌려준다
+    from google.genai import errors as genai_errors
     from google.genai import types
 
-    # 구조화 출력: response_json_schema 를 주면 그 모양의 JSON 만 돌려준다
-    res = client.models.generate_content(
-        model=model,
-        contents=JUDGE_PROMPT.format(
-            question=q["q"], answer=answer, facts=facts, user_facts=ufacts
-        ),
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_json_schema=JUDGE_SCHEMA,
-            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
-        ),
-    )
+    from app.ai.llm import MAX_RETRY_DELAY_S, RETRIES, QuotaExhausted, _retry_delay_s
+
+    for attempt in range(RETRIES + 1):
+        try:
+            res = client.models.generate_content(
+                model=model,
+                contents=JUDGE_PROMPT.format(
+                    question=q["q"], answer=answer, facts=facts, user_facts=ufacts
+                ),
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_json_schema=JUDGE_SCHEMA,
+                    thinking_config=types.ThinkingConfig(thinking_level="LOW"),
+                ),
+            )
+            break
+        except genai_errors.APIError as exc:
+            if exc.code not in (429, 500, 503) or attempt == RETRIES:
+                raise
+            wait = 2.0 * 2**attempt
+            if exc.code == 429:
+                delay = _retry_delay_s(exc)
+                if delay is not None and delay > MAX_RETRY_DELAY_S:
+                    raise QuotaExhausted(f"심사 429 한도 소진 ({delay:.0f}초)") from exc
+                wait = max(wait, (delay or 0) + 1)
+            time.sleep(wait)
     data = json.loads(res.text)
     u = res.usage_metadata
     data["_usage"] = {

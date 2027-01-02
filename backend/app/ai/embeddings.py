@@ -16,13 +16,16 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 DEFAULT_MODEL = "gemini-embedding-2"
 DIMENSIONS = 1536  # 마이그레이션의 vector(1536) 와 같아야 한다
-BATCH = 50
+BATCH = 20  # 무료 등급 분당 100건 한도를 한 번에 넘지 않게
 
 
 class Embedder(Protocol):
@@ -60,18 +63,81 @@ class GeminiEmbedder:
         for start in range(0, len(texts), BATCH):
             batch = texts[start : start + BATCH]
             names = (titles or [None] * len(texts))[start : start + BATCH]
-            res = self.client.models.embed_content(
-                model=self.model,
-                contents=[
+            res = self._embed_with_retry(
+                [
                     types.Content(parts=[types.Part(text=format_input(t, input_type, n))])
                     for t, n in zip(batch, names, strict=True)
-                ],
-                config=types.EmbedContentConfig(output_dimensionality=DIMENSIONS),
+                ]
             )
             out += [list(e.values) for e in res.embeddings]
         if len(out) != len(texts):
             raise RuntimeError(f"임베딩 개수가 다릅니다: {len(out)} != {len(texts)}")
         return out
+
+    def _embed_with_retry(self, contents):
+        """무료 등급은 분당 100건(글 1개 = 1건) 한도라 429 가 나면 서버가 알려 준 시간만큼 쉬고 다시 한다."""
+        from google.genai import errors as genai_errors
+        from google.genai import types
+
+        from app.ai.llm import MAX_RETRY_DELAY_S, RETRIES, QuotaExhausted, _retry_delay_s
+
+        for attempt in range(RETRIES + 1):
+            try:
+                return self.client.models.embed_content(
+                    model=self.model,
+                    contents=contents,
+                    config=types.EmbedContentConfig(output_dimensionality=DIMENSIONS),
+                )
+            except genai_errors.APIError as exc:
+                if exc.code not in (429, 500, 503) or attempt == RETRIES:
+                    raise
+                wait = 2.0 * 2**attempt
+                if exc.code == 429:
+                    delay = _retry_delay_s(exc)
+                    if delay is not None and delay > MAX_RETRY_DELAY_S:
+                        raise QuotaExhausted(f"임베딩 429 한도 소진 ({delay:.0f}초)") from exc
+                    wait = max(wait, (delay or 0) + 1)
+                time.sleep(wait)
+        raise AssertionError("unreachable")
+
+
+@dataclass
+class CachedEmbedder:
+    """같은 글을 다시 임베딩하지 않게 결과를 파일(JSON)에 저장해 두는 포장. 평가처럼 같은 질문·문서를
+    여러 번 쓰는 곳에서 비용과 한도를 아낀다. 키 = (모델, 차원, 용도, 제목, 글) 의 해시."""
+
+    inner: Any
+    path: Path
+    _cache: dict[str, list[float]] | None = None
+
+    @property
+    def model(self) -> str:
+        return self.inner.model
+
+    def _load(self) -> dict[str, list[float]]:
+        if self._cache is None:
+            self._cache = json.loads(self.path.read_text("utf-8")) if self.path.exists() else {}
+        return self._cache
+
+    def embed(self, texts, input_type, titles=None):
+        cache = self._load()
+        names = titles or [None] * len(texts)
+        keys = [
+            hashlib.sha256(f"{self.model}|{DIMENSIONS}|{input_type}|{n}|{t}".encode()).hexdigest()
+            for t, n in zip(texts, names, strict=True)
+        ]
+        todo = [i for i, k in enumerate(keys) if k not in cache]
+        if todo:
+            vecs = self.inner.embed(
+                [texts[i] for i in todo],
+                input_type,
+                titles=[names[i] for i in todo] if titles else None,
+            )
+            for i, v in zip(todo, vecs, strict=True):
+                cache[keys[i]] = v
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(cache), "utf-8")
+        return [cache[k] for k in keys]
 
 
 @dataclass

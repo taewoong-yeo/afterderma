@@ -457,3 +457,34 @@ def test_gemini_embedding_input_format():
 
     assert format_input("붓기", "query") == "task: search result | query: 붓기"
     assert format_input("본문", "document", "HIFU - 원리") == "title: HIFU - 원리 | text: 본문"
+
+
+def test_run_agent_separates_retry_time_from_latency():
+    """무료 등급 503/429 재시도로 잃은 시간은 따로 모아 '재시도 제외 지연' 을 계산한다."""
+    from app.ai.llm import ModelTurn, _retry_delay_s
+
+    class RetryingLlm:
+        def stream(self, **_):
+            yield "retry", 500.0
+            yield "text", "답"
+            yield (
+                "turn",
+                ModelTurn(raw=None, text="답", tool_uses=[], stop_reason="end_turn", usage=Usage()),
+            )
+
+    result = list(
+        run_agent(RetryingLlm(), model="m", system=[], messages=[], tools=[], executor=None)
+    )[-1][1]
+    assert result.retries == 1 and result.retry_ms == 500.0
+    assert result.ttft_clean_ms == result.ttft_ms - 500.0
+
+    class Exc:
+        details = {
+            "error": {
+                "details": [
+                    {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "37s"}
+                ]
+            }
+        }
+
+    assert _retry_delay_s(Exc()) == 37.0

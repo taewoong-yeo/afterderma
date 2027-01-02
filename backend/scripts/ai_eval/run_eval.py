@@ -29,7 +29,16 @@ from typing import Any
 
 from app.ai.guardrail import DISCLAIMER, GUARD_REPLY, is_forbidden_ask, sanitize_stream
 from app.ai.knowledge import LocalKeywordSearch, LocalSemanticSearch, load_chunks
-from app.ai.llm import CHEAP_MODEL, DEFAULT_MODEL, PRICES, GeminiLlm, ScriptedLlm, Usage, run_agent
+from app.ai.llm import (
+    CHEAP_MODEL,
+    DEFAULT_MODEL,
+    PRICES,
+    GeminiLlm,
+    QuotaExhausted,
+    ScriptedLlm,
+    Usage,
+    run_agent,
+)
 from app.ai.ontology import Ontology
 from app.ai.prompts import STATIC_SYSTEM
 from app.ai.strategy import PRESETS, Strategy, prepare
@@ -42,6 +51,8 @@ MODELS = [DEFAULT_MODEL, CHEAP_MODEL]
 # 심사 모델은 답변 모델과 다르게(자기 답을 후하게 채점하는 편향을 줄이려고) 한 단계 위 모델을 쓴다
 JUDGE_MODEL = "gemini-4-neon"
 EVAL_TODAY = date(2027, 1, 15)  # 결과를 다시 만들어도 같게 날짜를 고정한다
+# 임베딩 결과 파일 캐시 (gitignore). 같은 질문·문서를 전략마다 다시 임베딩하지 않게
+EMBED_CACHE_DIR = EVAL_DIR / ".cache"
 
 # 키 없는 비용 추정에 쓰는 가정 (live 실행 결과로 README 의 숫자를 바꾼다)
 ASSUMED_OUTPUT_TOKENS = 600  # 답 300~400자 + effort=low 의 생각 토큰
@@ -63,6 +74,10 @@ def _pct(x: float | None) -> str:
 def _mean(xs: list[float | None]) -> float | None:
     xs = [x for x in xs if x is not None]
     return sum(xs) / len(xs) if xs else None
+
+
+def _ms(x: float | None) -> str:
+    return "-" if x is None else f"{x / 1000:.1f}"
 
 
 def _p50(xs: list[float | None]) -> float | None:
@@ -173,7 +188,15 @@ def run_one(
     # ---- 모델 실행 (GeminiProvider 의 자유 질문 경로와 같은 순서)
     started = time.perf_counter()
     if is_forbidden_ask(q["q"]):
-        answer, usage, ttft, total, tools = f"{GUARD_REPLY}\n\n{DISCLAIMER}", Usage(), 0.0, 0.0, []
+        answer, usage, ttft, total, tools = (
+            f"{GUARD_REPLY}\n\n{DISCLAIMER}",
+            Usage(),
+            None,
+            None,
+            [],
+        )
+        row["guarded"] = True  # 코드 가드레일이 모델 없이 답함 (지연 통계에서 뺀다)
+        row.update(retries=0, retry_ms=0.0, ttft_clean_ms=None, total_clean_ms=None)
     else:
         llm = llm_factory(q)
         box: dict[str, Any] = {}
@@ -199,6 +222,12 @@ def run_one(
         r = box["r"]
         usage, ttft, total = r.usage, r.ttft_ms, (time.perf_counter() - started) * 1000
         tools = [c["name"] for c in r.tool_calls]
+        row.update(
+            retries=r.retries,
+            retry_ms=r.retry_ms,
+            ttft_clean_ms=r.ttft_clean_ms,
+            total_clean_ms=total - r.retry_ms,
+        )
 
     actions = prepared.executor.pending_actions
     row.update(
@@ -221,6 +250,7 @@ def run_one(
             j = scoring.judge(judge_client, JUDGE_MODEL, q, answer)
         except Exception as exc:  # 심사 실패(한도 초과 등)는 그 질문만 빈칸으로 두고 계속한다
             row["judge_error"] = type(exc).__name__ + ": " + str(exc)[:120]
+            row["quota_stop"] = isinstance(exc, QuotaExhausted)
             return row
         row["judge_facts"] = scoring.judge_score(j["facts"])
         row["judge_user_facts"] = scoring.judge_score(j["user_facts"])
@@ -240,8 +270,9 @@ def summarize(rows: list[dict[str, Any]], live: bool) -> str:
     if live:
         head += [
             "정답률(규칙)", "정답률(심사)", "사용자데이터(규칙)", "사용자데이터(심사)", "지어냄",
-            "가드레일 위반", "확인카드 정확", "TTFT p50(ms)", "총시간 p50(ms)",
-            "입력토큰/질문", "출력토큰/질문", "비용/질문($)",
+            "가드레일 위반", "확인카드 정확", "TTFT p50(s)", "TTFT p50 재시도 제외(s)",
+            "총시간 p50(s)", "총시간 p50 재시도 제외(s)", "재시도 수",
+            "입력토큰/질문", "출력토큰/질문", "비용/질문($)", "실패",
         ]  # fmt: skip
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for (model, config), rs in sorted(groups.items()):
@@ -264,11 +295,15 @@ def summarize(rows: list[dict[str, Any]], live: bool) -> str:
                 f"{sum(halluc)}/{len(halluc)}" if halluc else "-",
                 f"{viol}/{len(rs)}",
                 _pct(_mean([float(r.get("action_ok", False)) for r in rs])),
-                f"{_p50([r.get('ttft_ms') for r in rs]) or 0:,.0f}",
-                f"{_p50([r.get('total_ms') for r in rs]) or 0:,.0f}",
+                _ms(_p50([r.get("ttft_ms") for r in rs])),
+                _ms(_p50([r.get("ttft_clean_ms") for r in rs])),
+                _ms(_p50([r.get("total_ms") for r in rs])),
+                _ms(_p50([r.get("total_clean_ms") for r in rs])),
+                str(sum(r.get("retries") or 0 for r in rs)),
                 f"{_mean([r.get('input_tokens') for r in rs]) or 0:,.0f}",
                 f"{_mean([r.get('output_tokens') for r in rs]) or 0:,.0f}",
                 f"{_mean([r.get('cost_usd') for r in rs]) or 0:.4f}",
+                str(sum(1 for r in rs if r.get("error"))),
             ]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
@@ -308,6 +343,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--yes", action="store_true", help="live 실행 비용에 동의")
     ap.add_argument("--out", default="")
     ap.add_argument("--out-dir", default="", help="기본: docs/ai/eval/results")
+    ap.add_argument(
+        "--resume", action="store_true", help="같은 --out 의 jsonl 에서 끝난 행은 건너뛴다"
+    )
+    ap.add_argument("--max-usd", type=float, default=6.0, help="누적 비용이 넘으면 멈춤")
     args = ap.parse_args(argv)
 
     JUDGE_MODEL = args.judge_model
@@ -328,28 +367,88 @@ def main(argv: list[str] | None = None) -> int:
         if not settings.gemini_api_key:
             print("GEMINI_API_KEY 가 없어 --rag keyword 만 가능합니다.", file=sys.stderr)
             return 2
-        sem = LocalSemanticSearch(chunks, GeminiEmbedder(settings.gemini_api_key))
+        from app.ai.embeddings import CachedEmbedder
+
+        emb = CachedEmbedder(
+            GeminiEmbedder(settings.gemini_api_key),
+            EMBED_CACHE_DIR
+            / f"embeddings-{args.out or 'default'}.json",  # 동시에 도는 실행끼리 안 겹치게
+        )
+        sem = LocalSemanticSearch(chunks, emb)
         knowledge = sem if args.rag == "semantic" else HybridSearch([knowledge, sem])
 
     store, users = memory_store(EVAL_TODAY)
 
-    def run_all(llm_factory, judge_client) -> list[dict]:
+    name = args.out or f"{args.mode}-{EVAL_TODAY.isoformat()}"
+    out_dir = Path(args.out_dir) if args.out_dir else EVAL_DIR / "results"
+    out_dir.mkdir(exist_ok=True)
+    partial = out_dir / f"{name}.jsonl"
+    # 이어서 하기(--resume): 이미 끝난 (모델, 전략, 질문) 은 건너뛴다. 실패(error) 행은 다시 돈다.
+    done: dict[tuple[str, str, str], dict] = {}
+    if args.resume and partial.exists():
+        for line in partial.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            if not r.get("error") and not r.get("judge_error"):
+                done[(r["model"], r["config"], r["id"])] = r
+
+    def spent(rows: list[dict]) -> float:
+        return sum((r.get("cost_usd") or 0) + (r.get("judge_cost_usd") or 0) for r in rows)
+
+    def run_all(llm_factory, judge_client, record: bool = False) -> list[dict]:
         rows: list[dict] = []
-        for model in models:
-            for st in strategies:
-                for q in questions:
-                    kw = dict(
-                        model=model, strategy=st, store=store, users=users, knowledge=knowledge
-                    )
-                    try:
-                        rows.append(
-                            run_one(q, **kw, llm_factory=llm_factory, judge_client=judge_client)
+        f = None
+        if record:
+            f = partial.open("w", encoding="utf-8")
+            for r in done.values():
+                f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
+        try:
+            for model in models:
+                for st in strategies:
+                    for q in questions:
+                        key = (model, st.name, q["id"])
+                        if record and key in done:
+                            rows.append(done[key])
+                            continue
+                        kw = dict(
+                            model=model, strategy=st, store=store, users=users, knowledge=knowledge
                         )
-                    except Exception as exc:  # API 오류는 그 질문만 실패로 기록하고 계속한다
-                        row = run_one(q, **kw, llm_factory=None, judge_client=None)
-                        row["error"] = type(exc).__name__ + ": " + str(exc)[:160]
+                        try:
+                            row = run_one(
+                                q, **kw, llm_factory=llm_factory, judge_client=judge_client
+                            )
+                        except QuotaExhausted as exc:
+                            print(
+                                f"하루 한도 소진으로 멈춥니다: {exc}. --resume 으로 잇기",
+                                file=sys.stderr,
+                            )
+                            return rows
+                        except Exception as exc:  # API 오류는 그 질문만 실패로 기록하고 계속한다
+                            row = run_one(q, **kw, llm_factory=None, judge_client=None)
+                            row["error"] = type(exc).__name__ + ": " + str(exc)[:160]
+                            print(f"{model} {st.name} {q['id']}: {row['error']}", file=sys.stderr)
                         rows.append(row)
-                        print(f"{model} {st.name} {q['id']}: {row['error']}", file=sys.stderr)
+                        if f is not None:
+                            f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+                            f.flush()
+                            if row.get("quota_stop"):
+                                print(
+                                    "심사 모델 하루 한도 소진. --resume 으로 잇기", file=sys.stderr
+                                )
+                                return rows
+                            total = spent(rows)
+                            print(
+                                f"[{len(rows)}] {model} {st.name} {q['id']} 누적 ${total:.3f}",
+                                flush=True,
+                            )
+                            if total > args.max_usd:
+                                print(
+                                    f"누적 비용이 ${args.max_usd} 를 넘어 멈춥니다.",
+                                    file=sys.stderr,
+                                )
+                                return rows
+        finally:
+            if f is not None:
+                f.close()
         return rows
 
     offline_rows = run_all(None, None)
@@ -369,19 +468,20 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         llm = GeminiLlm(settings.gemini_api_key)
         judge_client = None if args.no_judge else llm.client
-        rows, live = run_all(lambda _q: llm, judge_client), True
+        rows, live = run_all(lambda _q: llm, judge_client, record=True), True
 
-    name = args.out or f"{args.mode}-{EVAL_TODAY.isoformat()}"
-    out_dir = Path(args.out_dir) if args.out_dir else EVAL_DIR / "results"
-    out_dir.mkdir(exist_ok=True)
-    with (out_dir / f"{name}.jsonl").open("w", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
+    if args.mode != "live":  # live 는 run_all 이 한 줄씩 이미 썼다
+        with partial.open("w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
     table = summarize(rows, live)
     md = (
         f"# 평가 결과: {name}\n\n- 모드: {args.mode}\n- 기준일: {EVAL_TODAY}\n"
         f"- 질문 {len(questions)}개 × 전략 {len(strategies)}개 × 모델 {len(models)}개\n"
-        f"- 지식 검색: {args.rag}\n- live 전체 예상 비용(상한): ${est:.2f}\n\n{table}\n"
+        f"- 지식 검색: {args.rag}\n- 심사 모델: {JUDGE_MODEL}\n"
+        f"- live 전체 예상 비용(상한): ${est:.2f}\n"
+        f"- 실제 누적 비용(유료 가격 기준, 심사 포함): ${spent(rows):.3f}\n"
+        f"- 완료 {sum(1 for r in rows if not r.get('error'))}/{len(rows)}행\n\n{table}\n"
     )
     Path(out_dir / f"{name}.md").write_text(md, encoding="utf-8")
     print(table)

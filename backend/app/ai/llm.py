@@ -49,7 +49,27 @@ PRICES = {
     "gemini-4-neon": {"in": 3.00, "out": 15.00, "cache_read": 0.15, "cache_write": 3.75},
 }
 
-RETRIES = 3  # 일시 오류 재시도 횟수 (2, 4, 8초)
+RETRIES = 5  # 일시 오류 재시도 횟수 (503/500: 2, 4, 8, 16, 32초 / 429: 서버가 알려 준 대기 시간)
+MAX_RETRY_DELAY_S = (
+    90  # 429 가 이보다 길게 기다리라고 하면(하루 한도 소진 등) 기다리지 않고 실패시킨다
+)
+
+
+class QuotaExhausted(RuntimeError):
+    """하루 한도처럼 오래 기다려야 풀리는 429. 평가 러너는 여기서 멈추고 나중에 --resume 으로 잇는다."""
+
+
+def _retry_delay_s(exc: Any) -> float | None:
+    """429 응답의 RetryInfo.retryDelay ("37s") 를 초로."""
+    try:
+        for d in (exc.details or {}).get("error", {}).get("details", []):
+            if str(d.get("@type", "")).endswith("RetryInfo"):
+                return float(str(d.get("retryDelay", "0s")).rstrip("s"))
+    except (AttributeError, ValueError, TypeError):
+        return None
+    return None
+
+
 REFUSAL_REASONS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "MODEL_ARMOR"}
 
 
@@ -207,6 +227,7 @@ class GeminiLlm:
         usage_meta = None
         finish = None
         for attempt in range(RETRIES + 1):
+            tried = time.perf_counter()
             try:
                 for chunk in self.client.models.generate_content_stream(
                     model=model, contents=_gemini_contents(messages), config=config
@@ -227,7 +248,15 @@ class GeminiLlm:
                 # 글자가 이미 나갔으면 다시 시작하면 답이 두 번 보이므로 그대로 실패시킨다.
                 if parts or exc.code not in (429, 500, 503) or attempt == RETRIES:
                     raise
-                time.sleep(2 * 2**attempt)
+                wait = 2.0 * 2**attempt
+                if exc.code == 429:
+                    delay = _retry_delay_s(exc)
+                    if delay is not None and delay > MAX_RETRY_DELAY_S:
+                        raise QuotaExhausted(f"429 한도 소진 ({delay:.0f}초 뒤 풀림)") from exc
+                    wait = max(wait, (delay or 0) + 1)
+                time.sleep(wait)
+                # 헛된 시도 시간 + 기다린 시간. run_agent 가 "재시도를 뺀 지연" 을 따로 계산하는 데 쓴다
+                yield "retry", (time.perf_counter() - tried) * 1000
         uses = [
             {"id": p.function_call.id or f"call_{i}", "name": p.function_call.name,
              "input": dict(p.function_call.args or {})}
@@ -302,6 +331,18 @@ class AgentResult:
     rounds: int = 0
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     stop_reason: str = ""
+    retries: int = 0  # 일시 오류(503/429/500) 재시도 횟수
+    retry_ms: float = 0.0  # 재시도로 잃은 시간 합계
+    retry_ms_before_first_text: float = 0.0
+
+    @property
+    def ttft_clean_ms(self) -> float | None:
+        """재시도로 잃은 시간을 뺀 TTFT (무료 등급 혼잡의 영향을 걷어 낸 값)."""
+        return None if self.ttft_ms is None else self.ttft_ms - self.retry_ms_before_first_text
+
+    @property
+    def total_clean_ms(self) -> float:
+        return self.total_ms - self.retry_ms
 
 
 REFUSAL_TEXT = (
@@ -335,6 +376,11 @@ def run_agent(
                     result.ttft_ms = (time.perf_counter() - started) * 1000
                 result.text += value
                 yield "text", value
+            elif kind == "retry":
+                result.retries += 1
+                result.retry_ms += value
+                if result.ttft_ms is None:
+                    result.retry_ms_before_first_text += value
             elif kind == "turn":
                 turn = value
         assert turn is not None
